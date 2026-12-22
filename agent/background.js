@@ -1,0 +1,292 @@
+const BASE_URL = 'http://127.0.0.1:8765';
+const BROWSER = navigator.userAgent.includes('Edg/') ? 'edge' : 'chrome';
+const SOURCES = [
+  {url: 'https://ipwho.is/', pick: j => j.success && {ip: j.ip, country: j.country}},
+  {url: 'https://get.geojs.io/v1/ip/geo.json', pick: j => ({ip: j.ip, country: j.country})},
+  {url: 'https://ipinfo.io/json', pick: j => ({ip: j.ip, country: j.country})},
+  {url: 'https://ipapi.co/json/', pick: j => !j.error && {ip: j.ip, country: j.country_name}},
+];
+
+let agentId = '';
+let enabled = true;
+let loopsStarted = false;
+let polling = false;
+
+async function loadIdentity() {
+  const saved = await chrome.storage.local.get(['agentId', 'enabled']);
+  agentId = saved.agentId || crypto.randomUUID();
+  enabled = saved.enabled !== false;
+  await chrome.storage.local.set({agentId, enabled});
+  return {agentId, enabled};
+}
+
+async function setEnabled(value, newIdentity = false) {
+  enabled = value;
+  if (newIdentity) agentId = crypto.randomUUID();
+  await chrome.storage.local.set({agentId, enabled});
+  if (enabled) startLoops();
+}
+
+async function lookup() {
+  const errors = [];
+  for (const source of SOURCES) {
+    try {
+      const response = await fetch(source.url, {cache: 'no-store'});
+      if (!response.ok) throw new Error(source.url + ' が ' + response.status);
+      const picked = source.pick(await response.json());
+      if (picked && picked.ip) return picked;
+      throw new Error(source.url + ' の応答にIPがありません');
+    } catch (error) {
+      errors.push(error.message);
+    }
+  }
+  throw new Error(errors.join(' / '));
+}
+
+async function post(data) {
+  if (!enabled || BROWSER !== 'edge') return null;
+  const response = await fetch(BASE_URL + '/events', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({...data, agent_id: agentId, browser: BROWSER})
+  });
+  const result = await response.json().catch(() => null);
+  if (result && result.blocked) await setEnabled(false);
+  return result;
+}
+
+async function reportIp() {
+  if (!enabled || BROWSER !== 'edge') return;
+  try {
+    const found = await lookup();
+    await post({type: 'ip', ip: found.ip, country: found.country,
+                time: new Date().toLocaleTimeString()});
+  } catch (error) {
+    console.warn('IP report failed', error);
+    try {
+      await post({type: 'ip', error: error.message,
+                  time: new Date().toLocaleTimeString()});
+    } catch (_) {}
+  }
+}
+
+function basename(path) {
+  return String(path || '').split(/[\\/]/).pop();
+}
+
+async function reportDownload(item) {
+  if (!item || !enabled || BROWSER !== 'edge') return;
+  const startedAt = item.startTime ? Date.parse(item.startTime) / 1000 : Date.now() / 1000;
+  const endedAt = item.endTime ? Date.parse(item.endTime) / 1000 : null;
+  try {
+    await post({
+      type: 'download',
+      download: {
+        id: item.id,
+        filename: basename(item.filename),
+        path: item.filename || '',
+        url: item.finalUrl || item.url || '',
+        bytes_received: item.bytesReceived || 0,
+        total_bytes: item.totalBytes || 0,
+        state: item.state || '',
+        error: item.error || '',
+        started_at: startedAt,
+        ended_at: endedAt
+      }
+    });
+  } catch (error) {
+    console.warn('download report failed', error);
+  }
+}
+
+async function reportActiveDownloads() {
+  if (!enabled || BROWSER !== 'edge') return;
+  try {
+    const items = await chrome.downloads.search({state: 'in_progress'});
+    for (const item of items) await reportDownload(item);
+  } catch (error) {
+    console.warn('download search failed', error);
+  }
+}
+
+async function reportWindows() {
+  if (!enabled || BROWSER !== 'edge') return;
+  try {
+    const windows = await chrome.windows.getAll({windowTypes: ['normal']});
+    await post({type: 'window', windows: windows.length});
+  } catch (_) {}
+}
+
+chrome.windows.onCreated.addListener(reportWindows);
+chrome.windows.onRemoved.addListener(reportWindows);
+chrome.downloads.onCreated.addListener(reportDownload);
+chrome.downloads.onChanged.addListener(async delta => {
+  try {
+    const items = await chrome.downloads.search({id: delta.id});
+    if (items.length) await reportDownload(items[0]);
+  } catch (error) {
+    console.warn('download change report failed', error);
+  }
+});
+
+async function focusWindow(windowId) {
+  if (windowId === undefined) return;
+  const win = await chrome.windows.get(windowId);
+  const update = {focused: true};
+  if (win.state === 'minimized') update.state = 'normal';
+  await chrome.windows.update(windowId, update);
+}
+
+async function focusExistingWindow() {
+  let win = null;
+  try {
+    win = await chrome.windows.getLastFocused({windowTypes: ['normal']});
+  } catch (_) {}
+  if (!win || win.id === undefined) {
+    const windows = await chrome.windows.getAll({windowTypes: ['normal']});
+    win = windows[0];
+  }
+  if (win) await focusWindow(win.id);
+}
+
+async function createTabInWindow(url) {
+  const windows = await chrome.windows.getAll({windowTypes: ['normal']});
+  if (!windows.length) {
+    const win = await chrome.windows.create({url, focused: true});
+    return win.tabs && win.tabs[0];
+  }
+  const tab = await chrome.tabs.create({url, active: true});
+  await focusWindow(tab.windowId);
+  return tab;
+}
+
+async function openOrFocus(url, matchPrefix = url) {
+  const tabs = await chrome.tabs.query({});
+  const existing = tabs.find(tab => tab.url && tab.url.startsWith(matchPrefix));
+  if (existing) {
+    await chrome.tabs.update(existing.id, {active: true});
+    await focusWindow(existing.windowId);
+    return existing;
+  }
+  return createTabInWindow(url);
+}
+
+async function rememberJobTab(jobId, tabId) {
+  if (!jobId || tabId === undefined) return;
+  const saved = await chrome.storage.local.get(['jobTabs']);
+  const jobTabs = saved.jobTabs || {};
+  jobTabs[jobId] = tabId;
+  const keys = Object.keys(jobTabs);
+  while (keys.length > 50) delete jobTabs[keys.shift()];
+  await chrome.storage.local.set({jobTabs});
+}
+
+async function focusJobTab(command) {
+  const saved = await chrome.storage.local.get(['jobTabs']);
+  const tabId = (saved.jobTabs || {})[command.job_id];
+  if (tabId !== undefined) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      await chrome.tabs.update(tab.id, {active: true});
+      await focusWindow(tab.windowId);
+      return;
+    } catch (_) {}
+  }
+  await openOrFocus(command.url, command.url);
+}
+
+async function handleCommand(command) {
+  if (!command) return;
+  if (command.type === 'disable') {
+    await setEnabled(false);
+    return;
+  }
+  if (!enabled) return;
+  if (command.type === 'focus') {
+    await focusExistingWindow();
+  } else if (command.type === 'focus_downloads') {
+    await openOrFocus('edge://downloads', 'edge://downloads');
+  } else if (command.type === 'focus_url' && command.url) {
+    await focusJobTab(command);
+  } else if (command.type === 'report_ip') {
+    await reportIp();
+  } else if (command.type === 'open_url' && command.url) {
+    try {
+      const tab = await createTabInWindow(command.url);
+      await rememberJobTab(command.job_id, tab && tab.id);
+      await post({type: 'opened', job_id: command.job_id, url: command.url});
+    } catch (error) {
+      await post({type: 'open_failed', job_id: command.job_id,
+                  url: command.url, error: error.message});
+    }
+  }
+}
+
+async function pollCommands() {
+  if (polling) return;
+  polling = true;
+  while (enabled && BROWSER === 'edge') {
+    try {
+      const response = await fetch(
+        BASE_URL + '/commands?agent_id=' + encodeURIComponent(agentId) +
+        '&browser=' + BROWSER,
+        {cache: 'no-store'});
+      if (!response.ok) throw new Error('Vanneyが ' + response.status);
+      const data = await response.json();
+      if (data.command) await handleCommand(data.command);
+      await reportActiveDownloads();
+    } catch (error) {
+      console.warn('command poll failed', error);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+  }
+  polling = false;
+}
+
+function startLoops() {
+  if (!enabled || BROWSER !== 'edge') return;
+  reportWindows();
+  reportIp();
+  reportActiveDownloads();
+  pollCommands();
+  if (!loopsStarted) {
+    loopsStarted = true;
+    setInterval(reportWindows, 5000);
+    setInterval(reportActiveDownloads, 2000);
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    await loadIdentity();
+    if (message.type === 'get_status') {
+      sendResponse({agentId, enabled, browser: BROWSER});
+    } else if (message.type === 'register') {
+      await setEnabled(true, true);
+      sendResponse({agentId, enabled, browser: BROWSER});
+    } else if (message.type === 'unregister') {
+      await setEnabled(false);
+      sendResponse({agentId, enabled, browser: BROWSER});
+    }
+  })();
+  return true;
+});
+
+chrome.runtime.onInstalled.addListener(async () => {
+  await loadIdentity();
+  startLoops();
+});
+chrome.runtime.onStartup.addListener(async () => {
+  await loadIdentity();
+  startLoops();
+});
+chrome.alarms.create('ip-check', {periodInMinutes: 5});
+chrome.alarms.onAlarm.addListener(async () => {
+  await loadIdentity();
+  if (enabled) {
+    reportIp();
+    pollCommands();
+  }
+});
+
+loadIdentity().then(startLoops);

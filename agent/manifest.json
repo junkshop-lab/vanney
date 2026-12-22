@@ -1,0 +1,26 @@
+{
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Vanney Agent"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "このEdgeプロフィールをVanneyへ登録し、出口IPとダウンロード状況を報告します。",
+  "host_permissions": [
+    "https://ipwho.is/*",
+    "https://get.geojs.io/*",
+    "https://ipinfo.io/*",
+    "https://ipapi.co/*",
+    "http://127.0.0.1:8765/*"
+  ],
+  "manifest_version": 3,
+  "name": "Vanney Agent",
+  "permissions": [
+    "alarms",
+    "storage",
+    "tabs",
+    "downloads"
+  ],
+  "version": "1.0.0"
+}
