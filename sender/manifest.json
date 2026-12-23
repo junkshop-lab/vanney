@@ -6,7 +6,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "description": "このEdgeプロフィールから、URLをVanneyの未処理キューへ送ります。Vanneyの登録ブラウザにはなりません。",
+  "description": "このEdgeプロファイルから、URLをVanneyの未処理キューへ送ります。Vanneyの登録ブラウザにはなりません。",
   "host_permissions": [
     "http://127.0.0.1:8765/*"
   ],
