@@ -1,0 +1,20 @@
+{
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Vanney Sender"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "このEdgeプロフィールから、URLをVanneyの未処理キューへ送ります。Vanneyの登録ブラウザにはなりません。",
+  "host_permissions": [
+    "http://127.0.0.1:8765/*"
+  ],
+  "manifest_version": 3,
+  "name": "Vanney Sender",
+  "permissions": [
+    "activeTab",
+    "contextMenus"
+  ],
+  "version": "1.3.0"
+}
