@@ -2,15 +2,15 @@ import json, os, re, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from PySide6.QtCore import Qt, Signal, QObject, QTimer
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEvent, Qt, Signal, QObject, QTimer
+from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QLineEdit, QTableWidget, QHeaderView, QMessageBox, QGridLayout,
-    QComboBox, QProgressBar, QInputDialog, QSizePolicy
+    QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.3.0'
+VERSION = '1.3.3'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -32,7 +32,7 @@ def edge_local_state_path():
 
 
 def read_edge_profiles():
-    """Edgeのプロフィール一覧を読み、[{dir, name}, ...] を返す。"""
+    """Edgeのプロファイル一覧を読み、[{dir, name}, ...] を返す。"""
     path = edge_local_state_path()
     if not path:
         return []
@@ -517,6 +517,45 @@ QMessageBox, QInputDialog { background:#1E293B; }
 """
 
 
+class TooltipFilter(QObject):
+    """標準ツールチップの代わりに、黄色地・黒文字の自前ラベルを出す。
+
+    Windows実機では標準ツールチップの文字色指定が効かず、
+    黄色地に白文字になって読めなかったため。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.label = QLabel(None, Qt.WindowType.ToolTip
+                            | Qt.WindowType.FramelessWindowHint)
+        self.label.setStyleSheet(
+            'background:#FACC15;color:#111827;'
+            'border:1px solid #A16207;padding:6px;font-size:13px;')
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.label.hide)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind == QEvent.Type.ToolTip:
+            text = watched.toolTip() if hasattr(watched, 'toolTip') else ''
+            if text:
+                self.label.setText(text)
+                self.label.adjustSize()
+                pos = event.globalPos()
+                self.label.move(pos.x() + 14, pos.y() + 18)
+                self.label.show()
+                self.timer.start(8000)
+                return True
+            return False
+        if kind in (QEvent.Type.Leave, QEvent.Type.MouseButtonPress,
+                    QEvent.Type.Wheel, QEvent.Type.KeyPress,
+                    QEvent.Type.WindowDeactivate):
+            self.label.hide()
+            self.timer.stop()
+        return False
+
+
 class Window(QWidget):
     def __init__(self):
         super().__init__()
@@ -550,7 +589,7 @@ class Window(QWidget):
         head.setObjectName('title')
         head_row.addWidget(head)
         head_row.addStretch()
-        subtitle = QLabel('Agentを入れたEdgeプロフィールだけを管理')
+        subtitle = QLabel('Agentを入れたEdgeプロファイルだけを管理')
         subtitle.setObjectName('subtitle')
         head_row.addWidget(subtitle)
         layout.addLayout(head_row)
@@ -703,7 +742,7 @@ class Window(QWidget):
             self.browser_widgets = {}
             if not agents:
                 label = QLabel(
-                    'まだ登録されたブラウザがありません。Edgeのプロフィールへ'
+                    'まだ登録されたブラウザがありません。Edgeのプロファイルへ'
                     ' agent フォルダの Vanney Agent を入れてください。')
                 label.setWordWrap(True)
                 self.browser_layout.addWidget(label)
@@ -740,7 +779,7 @@ class Window(QWidget):
         ip_button.clicked.connect(lambda _=False, aid=agent_id: self.refresh_ip(aid))
         mapping = QPushButton('対応付け')
         mapping.setObjectName('mapping')
-        mapping.setToolTip('Edgeのプロフィールを選んで対応付ける')
+        mapping.setToolTip('Edgeのプロファイルを選んで対応付ける')
         mapping.clicked.connect(
             lambda _=False, aid=agent_id: self.choose_profile(aid))
         unregister = QPushButton('解除')
@@ -763,12 +802,12 @@ class Window(QWidget):
                     '「保留」で未処理へ戻すと、別のブラウザでリトライできます。')
         if job_status == 'completed':
             return ('IPが変わりました。ダウンロードは完了しています。\n'
-                    '次にこのプロフィールを使う前に、IPチェックを忘れないでください。')
+                    '次にこのプロファイルを使う前に、IPチェックを忘れないでください。')
         if job_status == 'downloading':
             return ('IPが変わりました。現在のダウンロードは継続中です。\n'
-                    '次にこのプロフィールを使う前に、IPチェックを忘れないでください。')
+                    '次にこのプロファイルを使う前に、IPチェックを忘れないでください。')
         return ('IPが変わりました。\n'
-                '次にこのプロフィールを使う前に、IPチェックを忘れないでください。')
+                '次にこのプロファイルを使う前に、IPチェックを忘れないでください。')
 
     def update_browser_widget(self, agent):
         widgets = self.browser_widgets.get(agent['id'])
@@ -786,8 +825,8 @@ class Window(QWidget):
         widgets['name'].setText(
             self.agent_display_name(agent))
         widgets['name'].setToolTip(
-            'Edgeのプロフィール名' if agent.get('profile_dir')
-            else '対応付け前は仮名です。Edgeプロフィール名ではありません。')
+            'Edgeのプロファイル名' if agent.get('profile_dir')
+            else '対応付け前は仮名です。Edgeプロファイル名ではありません。')
         widgets['mapping'].setVisible(not agent.get('profile_dir'))
         widgets['state'].setText(state)
         if agent.get('ip'):
@@ -876,7 +915,7 @@ class Window(QWidget):
         if not profiles:
             QMessageBox.warning(
                 self, 'Vanney',
-                'Edgeのプロフィール一覧を読めませんでした。'
+                'Edgeのプロファイル一覧を読めませんでした。'
                 'Edgeを一度起動してから、もう一度お試しください。')
             return False
         name_counts = {}
@@ -894,8 +933,8 @@ class Window(QWidget):
                 break
         label, ok = QInputDialog.getItem(
             self, 'Vanney',
-            f'{temporary_name} は、どのEdgeプロフィールですか？\n'
-            '一覧は、このPCのEdgeに作られているプロフィール名です。',
+            f'{temporary_name} は、どのEdgeプロファイルですか？\n'
+            '一覧は、このPCのEdgeに作られているプロファイル名です。',
             labels, current_index, False)
         if not ok:
             return False
@@ -1573,6 +1612,16 @@ class Window(QWidget):
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
+    # ツールチップは別ウィンドウなので、テーマはアプリ全体へ当てる。
+    # Windowsの標準描画でも読めるよう、パレット側も黄色地・黒文字にする。
+    app.setStyleSheet(THEME)
+    palette = app.palette()
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor('#FACC15'))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor('#111827'))
+    app.setPalette(palette)
+    QToolTip.setPalette(palette)
+    tooltip_filter = TooltipFilter(app)
+    app.installEventFilter(tooltip_filter)
     window = Window()
     try:
         server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
