@@ -8,6 +8,8 @@ DLしたいファイルのURLを入力して、処理させるプロファイル
 
 <img src="vanney-architecture.png" width="900" alt="Vanneyの仕組み">
 
+詳しい解説は[Vanney解説](EXPLANATION.md)をご覧ください。
+
 Windows用。無料・無保証・サポートなしで自由にお使いください。
 本ソフトは、ほとんどAIで作成しました。
 
