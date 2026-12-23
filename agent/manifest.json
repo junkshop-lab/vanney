@@ -6,7 +6,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "description": "このEdgeプロフィールをVanneyへ登録し、出口IPとダウンロード状況を報告します。",
+  "description": "このEdgeプロファイルをVanneyへ登録し、出口IPとダウンロード状況を報告します。",
   "host_permissions": [
     "https://ipwho.is/*",
     "https://get.geojs.io/*",
