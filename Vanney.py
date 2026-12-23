@@ -3,13 +3,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 from PySide6.QtCore import Qt, Signal, QObject, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QLineEdit, QTableWidget, QHeaderView, QMessageBox, QGridLayout,
     QComboBox, QProgressBar, QInputDialog, QSizePolicy
 )
 
-VERSION = '1.0.0'
+VERSION = '1.3.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -17,6 +18,130 @@ SETTINGS_FILE = os.path.join(BASE, 'settings.json')
 HISTORY_SECONDS = 24 * 60 * 60
 SPEED_WINDOW_SECONDS = 30
 AGENT_ID_RE = re.compile(r'^[A-Za-z0-9-]{8,80}$')
+
+
+def edge_local_state_path():
+    override = os.environ.get('VANNEY_EDGE_LOCAL_STATE')
+    if override:
+        return override
+    local_app_data = os.environ.get('LOCALAPPDATA')
+    if not local_app_data:
+        return ''
+    return os.path.join(
+        local_app_data, 'Microsoft', 'Edge', 'User Data', 'Local State')
+
+
+def read_edge_profiles():
+    """Edgeのプロフィール一覧を読み、[{dir, name}, ...] を返す。"""
+    path = edge_local_state_path()
+    if not path:
+        return []
+    try:
+        with open(path, encoding='utf-8') as f:
+            state = json.load(f)
+    except Exception:
+        return []
+    profile = state.get('profile') if isinstance(state, dict) else None
+    if not isinstance(profile, dict):
+        return []
+    info_cache = profile.get('info_cache')
+    if not isinstance(info_cache, dict):
+        return []
+    profiles = []
+    for directory, info in info_cache.items():
+        if not isinstance(directory, str) or not isinstance(info, dict):
+            continue
+        name = str(info.get('name') or '').strip()
+        if name:
+            profiles.append({'dir': directory, 'name': name})
+    order = profile.get('profiles_order')
+    if isinstance(order, list):
+        rank = {directory: index for index, directory in enumerate(order)}
+        profiles.sort(key=lambda item: (rank.get(item['dir'], len(rank)),
+                                        item['name'], item['dir']))
+    else:
+        profiles.sort(key=lambda item: (item['name'], item['dir']))
+    return profiles
+
+
+def allow_foreground():
+    """Vanneyをクリックした直後の前面化許可を、次に前面へ出る窓へ渡す。"""
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
+    except Exception:
+        pass
+
+
+def bring_edge_window_to_front(tab_title):
+    """タブ名が一致するEdge窓を、Vanney本体からWindowsへ頼んで前面化する。"""
+    if sys.platform != 'win32' or not tab_title:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        candidates = []
+
+        enum_proc = ctypes.WINFUNCTYPE(
+            wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def process_name(hwnd):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            handle = kernel32.OpenProcess(0x1000, False, pid.value)
+            if not handle:
+                return ''
+            try:
+                size = wintypes.DWORD(1024)
+                buffer = ctypes.create_unicode_buffer(size.value)
+                if kernel32.QueryFullProcessImageNameW(
+                        handle, 0, buffer, ctypes.byref(size)):
+                    return os.path.basename(buffer.value).lower()
+            finally:
+                kernel32.CloseHandle(handle)
+            return ''
+
+        def callback(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buffer = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buffer, length + 1)
+            title = buffer.value
+            if title.startswith(tab_title) and process_name(hwnd) == 'msedge.exe':
+                candidates.append(hwnd)
+            return True
+
+        user32.EnumWindows(enum_proc(callback), 0)
+        if len(candidates) != 1:
+            return False
+        hwnd = candidates[0]
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        foreground = user32.GetForegroundWindow()
+        current_thread = kernel32.GetCurrentThreadId()
+        foreground_thread = user32.GetWindowThreadProcessId(foreground, None)
+        attached = False
+        if foreground_thread and foreground_thread != current_thread:
+            attached = bool(user32.AttachThreadInput(
+                current_thread, foreground_thread, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            result = bool(user32.SetForegroundWindow(hwnd))
+        finally:
+            if attached:
+                user32.AttachThreadInput(
+                    current_thread, foreground_thread, False)
+        return result
+    except Exception:
+        return False
+
 
 STATUS_LABELS = {
     'unprocessed': '未処理',
@@ -90,6 +215,35 @@ class Store:
         except Exception:
             pass
 
+    def enqueue_url(self, url):
+        """送信専用Agentから受け取ったURLを未処理キューへ入れる。
+
+        戻り値は (追加したか, 既に処理対象として存在したか)。
+        完了・中止・失敗した同じURLは、もう一度送れば追加する。
+        """
+        with self.lock:
+            for job in self.jobs:
+                if (job.get('url') == url and job.get('status') in
+                        ('unprocessed', 'processing', 'downloading')):
+                    return False, True
+            self.jobs.append({
+                'id': uuid.uuid4().hex,
+                'url': url,
+                'status': 'unprocessed',
+                'agent_id': '',
+                'preferred_agent_id': '',
+                'download_key': '',
+                'filename': '',
+                'created_at': time.time(),
+                'started_at': 0,
+                'finished_at': 0,
+                'standalone': False,
+                'ip_alert': '',
+                'source': 'sender',
+            })
+            self.dirty = True
+            return True, False
+
     def register_agent(self, agent_id):
         """Agentを登録する。戻り値は (agent, 新規登録か)。"""
         with self.lock:
@@ -101,12 +255,17 @@ class Store:
                 agent = {
                     'id': agent_id,
                     'name': f'Vanney {self.next_agent_number}',
+                    'profile_dir': '',
+                    'profile_name': '',
                     'created_at': time.time(),
                     'last_seen': time.time(),
                     'ip': '',
                     'country': '',
                     'ip_error': '',
                     'ip_updated_at': 0,
+                    'ip_alert': '',
+                    'ip_alert_ip': '',
+                    'ip_alert_at': 0,
                 }
                 self.next_agent_number += 1
                 self.agents[agent_id] = agent
@@ -188,16 +347,41 @@ class Handler(BaseHTTPRequestHandler):
                         'agent_name': agent.get('name', '')})
 
     def do_POST(self):
-        if self.path not in ('/events', '/report'):
+        if self.path not in ('/events', '/report', '/enqueue'):
             self.send_json({'ok': False, 'error': 'not found'}, 404)
             return
-        length = int(self.headers.get('Content-Length', 0))
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+        except Exception:
+            length = 0
+        if length < 0 or length > 65536:
+            self.send_json({'ok': False, 'error': 'invalid request'}, 400)
+            return
         try:
             data = json.loads(self.rfile.read(length) or b'{}')
         except Exception:
             data = {}
+        if not isinstance(data, dict):
+            data = {}
         if data.get('browser') != 'edge':
             self.send_json({'ok': True, 'ignored': True})
+            return
+        if self.path == '/enqueue':
+            # 送信専用Agentは登録ブラウザではない。URLだけを受け取る。
+            url = str(data.get('url') or '').strip()
+            parsed = urlparse(url)
+            if (len(url) > 8192 or parsed.scheme not in ('http', 'https')
+                    or not parsed.netloc):
+                self.send_json(
+                    {'ok': False, 'error': 'http:// または https:// のURLが必要です。'},
+                    400)
+                return
+            added, duplicate = store.enqueue_url(url)
+            if added:
+                store.save_settings()
+                signals.event.emit({'type': 'enqueued', 'url': url})
+            self.send_json({'ok': True, 'added': added,
+                            'duplicate': duplicate})
             return
         agent_id = valid_agent_id(data.get('agent_id'))
         if not agent_id:
@@ -297,11 +481,54 @@ def format_clock(timestamp):
 
 
 
+
+THEME = """
+QWidget { background:#0F172A; color:#F8FAFC; font-size:13px; }
+QLabel { background:transparent; }
+QLabel#title { font-size:22px; font-weight:bold; color:#F8FAFC; }
+QLabel#subtitle { color:#94A3B8; }
+QLabel#section { font-size:15px; font-weight:bold; color:#E2E8F0; }
+QFrame#panel { background:#162033; border:1px solid #334155; border-radius:8px; }
+QFrame#browserRow { background:#1E293B; border:1px solid #334155; border-radius:6px; }
+QLabel#statePill { background:#334155; border-radius:8px; padding:2px 8px; color:#E2E8F0; }
+QLineEdit, QComboBox { background:#0B1220; border:1px solid #475569; border-radius:5px; padding:6px; color:#F8FAFC; }
+QComboBox QAbstractItemView { background:#1E293B; color:#F8FAFC; selection-background-color:#2563EB; }
+QPushButton { background:#334155; border:1px solid #475569; border-radius:5px; padding:5px 10px; color:#F8FAFC; }
+QPushButton:hover { background:#3D4E68; }
+QPushButton:disabled { background:#1E293B; color:#64748B; border-color:#334155; }
+QPushButton#front { background:#2563EB; border-color:#3B82F6; }
+QPushButton#front:hover { background:#1D4ED8; }
+QPushButton#ip { background:#0F766E; border-color:#14B8A6; }
+QPushButton#ip:hover { background:#115E59; }
+QPushButton#mapping { background:#92400E; border-color:#D97706; }
+QPushButton#unregister { background:#3B1D24; border-color:#7F1D2D; color:#FDA4AF; }
+QPushButton#add { background:#15803D; border-color:#22C55E; font-weight:bold; }
+QPushButton#add:hover { background:#166534; }
+QPushButton#process { background:#0F766E; border-color:#14B8A6; }
+QPushButton#hold { background:#92400E; border-color:#D97706; }
+QPushButton#cancel { background:#7F1D2D; border-color:#E11D48; }
+QPushButton#delete { background:#334155; }
+QTableWidget { background:#111C2E; alternate-background-color:#162033; border:1px solid #334155; gridline-color:#263449; }
+QHeaderView::section { background:#1E293B; color:#CBD5E1; border:0; border-bottom:1px solid #334155; padding:6px; font-weight:bold; }
+QProgressBar { background:#0B1220; border:1px solid #334155; border-radius:4px; }
+QProgressBar::chunk { background:#14B8A6; border-radius:3px; }
+QToolTip { background:#FACC15; color:#111827; border:1px solid #A16207; padding:5px; }
+QMessageBox, QInputDialog { background:#1E293B; }
+"""
+
+
 class Window(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f'Vanney v{VERSION}')
-        self.resize(1240, 760)
+        self.resize(1240, 820)
+        for icon_name in ('Vanney.png', 'Vanney.ico'):
+            icon_path = os.path.join(
+                getattr(sys, '_MEIPASS', BASE), icon_name)
+            if os.path.exists(icon_path):
+                self.setWindowIcon(QIcon(icon_path))
+                break
+        self.setStyleSheet(THEME)
         self.started_at = time.time()
         self.downloads = {}
         self.speed_samples = {}
@@ -309,6 +536,9 @@ class Window(QWidget):
         self.row_widgets = {}
         self.browser_signature = None
         self.job_signature = None
+        self.profile_prompt_queue = []
+        self.profile_prompt_active = False
+        self.tick_count = 0
         self.load_history()
 
         layout = QVBoxLayout(self)
@@ -317,27 +547,36 @@ class Window(QWidget):
 
         head_row = QHBoxLayout()
         head = QLabel('Vanney')
-        head.setStyleSheet('font-size:20px;font-weight:bold;')
+        head.setObjectName('title')
         head_row.addWidget(head)
         head_row.addStretch()
-        head_row.addWidget(QLabel('Agentを入れたEdgeプロフィールだけを管理'))
+        subtitle = QLabel('Agentを入れたEdgeプロフィールだけを管理')
+        subtitle.setObjectName('subtitle')
+        head_row.addWidget(subtitle)
         layout.addLayout(head_row)
 
+        browser_heading = QLabel('登録ブラウザ')
+        browser_heading.setObjectName('section')
+        layout.addWidget(browser_heading)
         self.browser_frame = QFrame()
-        self.browser_frame.setFrameShape(QFrame.StyledPanel)
-        self.browser_grid = QGridLayout(self.browser_frame)
-        self.browser_grid.setContentsMargins(8, 6, 8, 6)
-        self.browser_grid.setHorizontalSpacing(18)
-        self.browser_grid.setVerticalSpacing(4)
+        self.browser_frame.setObjectName('panel')
+        self.browser_layout = QVBoxLayout(self.browser_frame)
+        self.browser_layout.setContentsMargins(8, 6, 8, 6)
+        self.browser_layout.setSpacing(4)
         layout.addWidget(self.browser_frame)
 
         input_row = QHBoxLayout()
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText('URLを貼り付けてEnter、または「追加」')
+        self.url_input.setFixedHeight(40)
+        self.url_input.setStyleSheet('font-size:14px;padding:8px 10px;')
         self.url_input.returnPressed.connect(self.add_urls)
         add_button = QPushButton('追加')
+        add_button.setObjectName('add')
+        add_button.setFixedSize(118, 40)
         add_button.clicked.connect(self.add_urls)
         clear_button = QPushButton('完了などを消す')
+        clear_button.setFixedHeight(40)
         clear_button.clicked.connect(self.clear_finished_jobs)
         input_row.addWidget(self.url_input, 1)
         input_row.addWidget(add_button)
@@ -368,8 +607,14 @@ class Window(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(1000)
+        self.refresh_profile_names()
         self.refresh_browsers(force=True)
         self.refresh_jobs(force=True)
+        unmapped = [agent_id for agent_id, agent in store.agents.items()
+                    if not agent.get('profile_dir')]
+        if unmapped:
+            self.profile_prompt_queue.extend(unmapped)
+            QTimer.singleShot(300, self.prompt_next_profile)
 
     # ---------- 基本データ ----------
 
@@ -409,7 +654,15 @@ class Window(QWidget):
     def agent_name(self, agent_id):
         with store.lock:
             agent = store.agents.get(agent_id) or {}
-            return agent.get('name') or '未登録'
+            return self.agent_display_name(agent)
+
+    @staticmethod
+    def agent_display_name(agent):
+        if agent.get('profile_dir') and agent.get('profile_name'):
+            return agent['profile_name']
+        name = agent.get('name') or ''
+        match = re.search(r'(\d+)\s*$', name)
+        return f"仮{match.group(1)}" if match else (name or '仮')
 
     def jobs_for_agent(self, agent_id, statuses=None):
         return [job for job in store.jobs
@@ -442,8 +695,8 @@ class Window(QWidget):
         signature = tuple(agent['id'] for agent in agents)
         if force or signature != self.browser_signature:
             self.browser_signature = signature
-            while self.browser_grid.count():
-                item = self.browser_grid.takeAt(0)
+            while self.browser_layout.count():
+                item = self.browser_layout.takeAt(0)
                 widget = item.widget()
                 if widget:
                     widget.deleteLater()
@@ -453,58 +706,89 @@ class Window(QWidget):
                     'まだ登録されたブラウザがありません。Edgeのプロフィールへ'
                     ' agent フォルダの Vanney Agent を入れてください。')
                 label.setWordWrap(True)
-                self.browser_grid.addWidget(label, 0, 0)
+                self.browser_layout.addWidget(label)
             for index, agent in enumerate(agents):
-                widget = self.make_browser_widget(agent['id'])
+                widget = self.make_browser_widget(agent['id'], index)
                 self.browser_widgets[agent['id']] = widget
-                self.browser_grid.addWidget(widget['frame'], index // 2, index % 2)
-            self.browser_grid.setColumnStretch(0, 1)
-            self.browser_grid.setColumnStretch(1, 1)
+                self.browser_layout.addWidget(widget['frame'])
         for agent in agents:
             self.update_browser_widget(agent)
 
-    def make_browser_widget(self, agent_id):
+    def make_browser_widget(self, agent_id, index=0):
         frame = QFrame()
+        frame.setObjectName('browserRow')
         row = QHBoxLayout(frame)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
+        row.setContentsMargins(8, 3, 6, 3)
+        row.setSpacing(8)
         dot = QLabel('●')
         name = QLabel()
         name.setStyleSheet('font-weight:bold;')
-        name.setMinimumWidth(72)
+        name.setMinimumWidth(150)
         state = QLabel()
-        state.setMinimumWidth(42)
+        state.setObjectName('statePill')
+        state.setAlignment(Qt.AlignCenter)
+        state.setMinimumWidth(58)
         address = QLabel()
         address.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         front = QPushButton('前面')
+        front.setObjectName('front')
         front.setToolTip('このブラウザを前面に出す')
         front.clicked.connect(lambda _=False, aid=agent_id: self.focus_agent(aid))
         ip_button = QPushButton('IP')
+        ip_button.setObjectName('ip')
         ip_button.setToolTip('出口IPと国を再確認する')
         ip_button.clicked.connect(lambda _=False, aid=agent_id: self.refresh_ip(aid))
-        rename = QPushButton('名前')
-        rename.setToolTip('Vanneyでの表示名を変える')
-        rename.clicked.connect(lambda _=False, aid=agent_id: self.rename_agent(aid))
+        mapping = QPushButton('対応付け')
+        mapping.setObjectName('mapping')
+        mapping.setToolTip('Edgeのプロフィールを選んで対応付ける')
+        mapping.clicked.connect(
+            lambda _=False, aid=agent_id: self.choose_profile(aid))
         unregister = QPushButton('解除')
+        unregister.setObjectName('unregister')
         unregister.setToolTip('Vanneyへの登録を解除する')
         unregister.clicked.connect(
             lambda _=False, aid=agent_id: self.unregister_agent(aid))
-        for button in (front, ip_button, rename, unregister):
+        for button in (front, ip_button, unregister):
             button.setFixedWidth(54)
-        for widget in (dot, name, state, address, front, ip_button, rename, unregister):
+        mapping.setFixedWidth(72)
+        for widget in (dot, name, state, address, front, ip_button, mapping, unregister):
             row.addWidget(widget)
         return {'frame': frame, 'dot': dot, 'name': name, 'state': state,
-                'address': address, 'front': front, 'ip': ip_button}
+                'address': address, 'front': front, 'ip': ip_button,
+                'mapping': mapping}
+
+    def ip_alert_tooltip(self, level, job_status=''):
+        if level == 'red':
+            return ('ダウンロードが止まりました／失敗しました。\n'
+                    '「保留」で未処理へ戻すと、別のブラウザでリトライできます。')
+        if job_status == 'completed':
+            return ('IPが変わりました。ダウンロードは完了しています。\n'
+                    '次にこのプロフィールを使う前に、IPチェックを忘れないでください。')
+        if job_status == 'downloading':
+            return ('IPが変わりました。現在のダウンロードは継続中です。\n'
+                    '次にこのプロフィールを使う前に、IPチェックを忘れないでください。')
+        return ('IPが変わりました。\n'
+                '次にこのプロフィールを使う前に、IPチェックを忘れないでください。')
 
     def update_browser_widget(self, agent):
         widgets = self.browser_widgets.get(agent['id'])
         if not widgets:
             return
         state = self.agent_state(agent['id'])
-        colors = {'空き': '#22a06b', '処理中': '#e69c00',
-                  'DL中': '#2878d8', '未接続': '#9aa0a6'}
-        widgets['dot'].setStyleSheet(f"color:{colors.get(state, '#9aa0a6')};")
-        widgets['name'].setText(agent.get('name') or 'Vanney')
+        colors = {'空き': '#94A3B8', '処理中': '#38BDF8',
+                  'DL中': '#22C55E', '未接続': '#475569'}
+        alert = agent.get('ip_alert') or ''
+        dot_color = {'yellow': '#FACC15', 'red': '#EF4444'}.get(
+            alert, colors.get(state, '#64748B'))
+        widgets['dot'].setStyleSheet(f'color:{dot_color};font-size:16px;')
+        widgets['dot'].setToolTip(
+            self.ip_alert_tooltip(alert) if alert else state)
+        widgets['name'].setText(
+            self.agent_display_name(agent))
+        widgets['name'].setToolTip(
+            'Edgeのプロフィール名' if agent.get('profile_dir')
+            else '対応付け前は仮名です。Edgeプロフィール名ではありません。')
+        widgets['mapping'].setVisible(not agent.get('profile_dir'))
         widgets['state'].setText(state)
         if agent.get('ip'):
             address = agent['ip']
@@ -522,36 +806,113 @@ class Window(QWidget):
 
     def focus_agent(self, agent_id):
         if store.is_connected(agent_id):
+            allow_foreground()
             store.send_command(agent_id, {'type': 'focus'})
             self.message.setText(f'{self.agent_name(agent_id)} を前面に出しました。')
 
     def refresh_ip(self, agent_id):
         if store.is_connected(agent_id):
+            with store.lock:
+                agent = store.agents.get(agent_id)
+                if agent:
+                    agent['ip_ack_pending'] = True
             store.send_command(agent_id, {'type': 'report_ip'})
             self.message.setText(f'{self.agent_name(agent_id)} の出口IPを確認しています。')
 
-    def rename_agent(self, agent_id):
+    def refresh_profile_names(self):
+        profiles = {profile['dir']: profile['name']
+                    for profile in read_edge_profiles()}
+        if not profiles:
+            return False
+        changed = False
+        with store.lock:
+            for agent in store.agents.values():
+                profile_dir = agent.get('profile_dir') or ''
+                profile_name = profiles.get(profile_dir)
+                if profile_name and agent.get('profile_name') != profile_name:
+                    agent['profile_name'] = profile_name
+                    agent['name'] = profile_name
+                    changed = True
+            if changed:
+                store.dirty = True
+        return changed
+
+    def prompt_next_profile(self):
+        if self.profile_prompt_active:
+            return
+        while self.profile_prompt_queue:
+            agent_id = self.profile_prompt_queue.pop(0)
+            with store.lock:
+                agent = store.agents.get(agent_id)
+            if agent and not agent.get('profile_dir'):
+                self.profile_prompt_active = True
+                try:
+                    self.choose_profile(agent_id)
+                finally:
+                    self.profile_prompt_active = False
+                # キャンセルされたら、残りを続けて聞かない。
+                with store.lock:
+                    agent = store.agents.get(agent_id)
+                if agent and not agent.get('profile_dir'):
+                    self.profile_prompt_queue.clear()
+                    return
+        self.refresh_browsers()
+        self.refresh_jobs(force=True)
+
+    def choose_profile(self, agent_id):
         with store.lock:
             agent = store.agents.get(agent_id)
             if not agent:
-                return
-            current = agent.get('name', '')
-        name, ok = QInputDialog.getText(
-            self, 'Vanney', '表示名', text=current)
-        name = name.strip()
-        if not ok or not name:
-            return
+                return False
+            mapped_dirs = {
+                other.get('profile_dir')
+                for other_id, other in store.agents.items()
+                if other_id != agent_id and other.get('profile_dir')
+            }
+            current_name = agent.get('profile_name') or ''
+            temporary_name = self.agent_display_name(agent)
+        profiles = [profile for profile in read_edge_profiles()
+                    if profile['dir'] not in mapped_dirs]
+        if not profiles:
+            QMessageBox.warning(
+                self, 'Vanney',
+                'Edgeのプロフィール一覧を読めませんでした。'
+                'Edgeを一度起動してから、もう一度お試しください。')
+            return False
+        name_counts = {}
+        for profile in profiles:
+            name_counts[profile['name']] = name_counts.get(profile['name'], 0) + 1
+        labels = [
+            profile['name'] if name_counts[profile['name']] == 1
+            else f"{profile['name']}（{profile['dir']}）"
+            for profile in profiles
+        ]
+        current_index = 0
+        for index, profile in enumerate(profiles):
+            if profile['name'] == current_name:
+                current_index = index
+                break
+        label, ok = QInputDialog.getItem(
+            self, 'Vanney',
+            f'{temporary_name} は、どのEdgeプロフィールですか？\n'
+            '一覧は、このPCのEdgeに作られているプロフィール名です。',
+            labels, current_index, False)
+        if not ok:
+            return False
+        profile = profiles[labels.index(label)]
         with store.lock:
-            if any(other.get('name') == name
-                   for other_id, other in store.agents.items()
-                   if other_id != agent_id):
-                QMessageBox.warning(self, 'Vanney', '同じ名前のブラウザがあります。')
-                return
-            store.agents[agent_id]['name'] = name
+            agent = store.agents.get(agent_id)
+            if not agent:
+                return False
+            agent['profile_dir'] = profile['dir']
+            agent['profile_name'] = profile['name']
+            agent['name'] = profile['name']
             store.dirty = True
         store.save_settings()
-        self.refresh_browsers()
+        self.refresh_browsers(force=True)
         self.refresh_jobs(force=True)
+        self.message.setText(f"{profile['name']} として登録しました。")
+        return True
 
     def unregister_agent(self, agent_id):
         name = self.agent_name(agent_id)
@@ -574,8 +935,14 @@ class Window(QWidget):
             store.condition.notify_all()
             store.dirty = True
         store.save_settings()
+        self.refresh_profile_names()
         self.refresh_browsers(force=True)
         self.refresh_jobs(force=True)
+        unmapped = [agent_id for agent_id, agent in store.agents.items()
+                    if not agent.get('profile_dir')]
+        if unmapped:
+            self.profile_prompt_queue.extend(unmapped)
+            QTimer.singleShot(300, self.prompt_next_profile)
         self.message.setText(f'{name} の登録を解除しました。')
 
 
@@ -606,6 +973,7 @@ class Window(QWidget):
                 'started_at': 0,
                 'finished_at': 0,
                 'standalone': False,
+                'ip_alert': '',
             })
             added += 1
         self.url_input.clear()
@@ -625,11 +993,12 @@ class Window(QWidget):
 
     def job_signature_value(self):
         with store.lock:
-            agents = tuple((agent['id'], agent.get('name', ''),
+            agents = tuple((agent['id'],
+                            self.agent_display_name(agent),
                             self.agent_state(agent['id']))
                            for agent in store.agents.values())
         jobs = tuple((job.get('id'), job.get('status'), job.get('agent_id'),
-                      job.get('filename')) for job in store.jobs)
+                      job.get('filename'), job.get('ip_alert')) for job in store.jobs)
         return agents, jobs
 
     def refresh_jobs(self, force=False):
@@ -651,17 +1020,28 @@ class Window(QWidget):
             url_label = QLabel(job.get('url', ''))
             url_label.setToolTip(job.get('url', ''))
             filename_label = QLabel(job.get('filename', ''))
-            filename_label.setStyleSheet('color:gray;font-size:11px;')
+            filename_label.setStyleSheet('color:#94A3B8;font-size:11px;')
             filename_label.setToolTip(job.get('filename', ''))
             url_layout.addWidget(url_label)
             url_layout.addWidget(filename_label)
             self.table.setCellWidget(row, 0, url_frame)
             widgets['filename'] = filename_label
 
+            status_frame = QFrame()
+            status_layout = QHBoxLayout(status_frame)
+            status_layout.setContentsMargins(2, 2, 2, 2)
+            status_layout.setSpacing(3)
+            alert_dot = QLabel('●')
+            alert_dot.setStyleSheet('color:transparent;font-size:15px;')
             status_label = QLabel(STATUS_LABELS.get(job.get('status'), job.get('status', '')))
             status_label.setAlignment(Qt.AlignCenter)
-            self.table.setCellWidget(row, 1, status_label)
+            status_layout.addStretch()
+            status_layout.addWidget(alert_dot)
+            status_layout.addWidget(status_label)
+            status_layout.addStretch()
+            self.table.setCellWidget(row, 1, status_frame)
             widgets['status'] = status_label
+            widgets['alert_dot'] = alert_dot
 
             if job.get('status') == 'unprocessed':
                 combo = QComboBox()
@@ -671,7 +1051,9 @@ class Window(QWidget):
                     combo.addItem('登録なし', '')
                 for agent in agents:
                     state = self.agent_state(agent['id'])
-                    combo.addItem(f"{agent.get('name', 'Vanney')}（{state}）", agent['id'])
+                    combo.addItem(
+                        f"{self.agent_display_name(agent)}（{state}）",
+                        agent['id'])
                     if state != '空き':
                         item = combo.model().item(combo.count() - 1)
                         if item:
@@ -720,7 +1102,7 @@ class Window(QWidget):
             rate_layout.setSpacing(3)
             rate_top = QLabel('-')
             rate_bottom = QLabel('-')
-            rate_bottom.setStyleSheet('color:gray;')
+            rate_bottom.setStyleSheet('color:#94A3B8;')
             rate_layout.addWidget(rate_top)
             rate_layout.addWidget(rate_bottom)
             self.table.setCellWidget(row, 4, rate_frame)
@@ -739,6 +1121,7 @@ class Window(QWidget):
                     ('cancel', '中止', self.cancel_job),
                     ('delete', '削除', self.delete_job)):
                 button = QPushButton(label)
+                button.setObjectName(key)
                 button.clicked.connect(
                     lambda _=False, job_id=job['id'], fn=handler: fn(job_id))
                 action_layout.addWidget(button)
@@ -764,9 +1147,27 @@ class Window(QWidget):
                 continue
             status = job.get('status')
             widgets['status'].setText(STATUS_LABELS.get(status, status or ''))
+            alert = job.get('ip_alert') or ''
+            status_colors = {
+                'unprocessed': '#64748B', 'processing': '#38BDF8',
+                'downloading': '#22C55E', 'completed': '#22C55E',
+                'cancelled': '#64748B', 'failed': '#EF4444',
+            }
+            alert_color = {'yellow': '#FACC15', 'red': '#EF4444'}.get(
+                alert, status_colors.get(status, '#64748B'))
+            widgets['alert_dot'].setStyleSheet(
+                f'color:{alert_color};font-size:15px;')
+            widgets['alert_dot'].setToolTip(
+                self.ip_alert_tooltip(alert, status) if alert else '')
             widgets['filename'].setText(job.get('filename', ''))
             item = self.download_for_job(job)
             bar = widgets['bar']
+            chunk_color = '#475569' if status == 'completed' else '#14B8A6'
+            bar.setStyleSheet(
+                'QProgressBar { background:#0B1220; border:1px solid #334155;'
+                ' border-radius:4px; }'
+                f'QProgressBar::chunk {{ background:{chunk_color};'
+                ' border-radius:3px; }')
             if item and (item.get('total_bytes') or 0):
                 received = item.get('bytes_received') or 0
                 total = item.get('total_bytes') or 0
@@ -838,6 +1239,7 @@ class Window(QWidget):
         job['filename'] = ''
         store.dirty = True
         store.save_settings()
+        allow_foreground()
         store.send_command(agent_id, {
             'type': 'open_url', 'job_id': job_id, 'url': job['url']})
         self.refresh_browsers()
@@ -855,6 +1257,7 @@ class Window(QWidget):
         else:
             command = {'type': 'focus_url', 'job_id': job_id, 'url': job['url']}
             text = 'URLのタブを表示しました。'
+        allow_foreground()
         store.send_command(job['agent_id'], command)
         self.message.setText(text)
 
@@ -862,6 +1265,7 @@ class Window(QWidget):
         job = self.find_job(job_id)
         if not job:
             return
+        previous_agent_id = job.get('agent_id', '')
         job['status'] = 'unprocessed'
         job['agent_id'] = ''
         job['preferred_agent_id'] = ''
@@ -871,11 +1275,21 @@ class Window(QWidget):
         # 処理し直せるようにする。
         job['download_key'] = ''
         job['filename'] = ''
+        job['ip_alert'] = ''
+        if previous_agent_id and not any(
+                other.get('agent_id') == previous_agent_id
+                and other.get('ip_alert')
+                for other in store.jobs):
+            with store.lock:
+                agent = store.agents.get(previous_agent_id)
+                if agent and agent.get('ip_alert') == 'red':
+                    agent['ip_alert'] = ''
         store.dirty = True
         store.save_settings()
         self.refresh_browsers()
         self.refresh_jobs(force=True)
-        self.message.setText('URLを未処理へ戻しました。')
+        self.message.setText(
+            'URLを未処理へ戻しました。別のブラウザでリトライできます。')
 
     def cancel_job(self, job_id):
         job = self.find_job(job_id)
@@ -908,24 +1322,72 @@ class Window(QWidget):
             self.refresh_jobs(force=True)
             self.message.setText(
                 f'{self.agent_name(agent_id)} が登録されました。')
+            if agent_id not in self.profile_prompt_queue:
+                self.profile_prompt_queue.append(agent_id)
+            QTimer.singleShot(100, self.prompt_next_profile)
             return
         if event_type == 'window':
             self.refresh_browsers()
             self.refresh_jobs()
             return
+        if event_type == 'enqueued':
+            self.refresh_jobs(force=True)
+            self.message.setText('送信専用ブラウザからURLを受け取り、未処理へ追加しました。')
+            return
         if event_type == 'ip':
+            changed = False
+            acknowledged = False
             with store.lock:
                 agent = store.agents.get(agent_id)
                 if agent:
                     if data.get('error'):
                         agent['ip_error'] = str(data['error'])
+                        agent['ip_ack_pending'] = False
                     else:
-                        agent['ip'] = data.get('ip', '')
+                        old_ip = agent.get('ip') or ''
+                        new_ip = data.get('ip', '')
+                        changed = bool(old_ip and new_ip and old_ip != new_ip)
+                        if agent.get('ip_ack_pending'):
+                            # 手で再確認したら、さらに別のIPでも確認済み。
+                            acknowledged = bool(agent.get('ip_alert'))
+                            changed = False
+                            agent['ip_alert'] = ''
+                            agent['ip_alert_ip'] = ''
+                            agent['ip_alert_at'] = 0
+                            agent['ip_ack_pending'] = False
+                            for job in self.jobs_for_agent(agent_id):
+                                if job.get('ip_alert') == 'yellow':
+                                    job['ip_alert'] = ''
+                        elif changed:
+                            agent['ip_alert'] = 'yellow'
+                            agent['ip_alert_ip'] = new_ip
+                            agent['ip_alert_at'] = time.time()
+                            agent['ip_ack_pending'] = False
+                            for job in self.jobs_for_agent(
+                                    agent_id, {'processing', 'downloading'}):
+                                if job.get('ip_alert') != 'red':
+                                    job['ip_alert'] = 'yellow'
+                        agent['ip'] = new_ip
                         agent['country'] = data.get('country', '')
                         agent['ip_error'] = ''
                     agent['ip_updated_at'] = time.time()
                     store.dirty = True
+            if changed:
+                self.message.setText(
+                    f'{self.agent_name(agent_id)} の出口IPが変わりました。'
+                    '黄色いポッチにカーソルを合わせると説明が出ます。')
+                self.refresh_jobs(force=True)
+            elif acknowledged:
+                self.message.setText(
+                    f'{self.agent_name(agent_id)} のIPを確認しました。')
+                self.refresh_jobs(force=True)
             self.refresh_browsers()
+            return
+        if event_type == 'focus_result':
+            title = str(data.get('title') or '')
+            if title:
+                QTimer.singleShot(
+                    120, lambda title=title: bring_edge_window_to_front(title))
             return
         if event_type == 'opened':
             job = self.find_job(data.get('job_id', ''))
@@ -1039,6 +1501,7 @@ class Window(QWidget):
                 'started_at': started_at,
                 'finished_at': 0,
                 'standalone': True,
+                'ip_alert': '',
             }
             store.jobs.append(job)
             structural_change = True
@@ -1060,6 +1523,12 @@ class Window(QWidget):
                         structural_change = True
                     job['status'] = 'failed'
                     job['finished_at'] = now
+                    job['ip_alert'] = 'red'
+                    structural_change = True
+                    with store.lock:
+                        agent = store.agents.get(agent_id)
+                        if agent:
+                            agent['ip_alert'] = 'red'
             store.dirty = True
 
         self.save_history()
@@ -1071,6 +1540,10 @@ class Window(QWidget):
             self.update_job_rows()
 
     def tick(self):
+        self.tick_count += 1
+        if self.tick_count % 5 == 0 and self.refresh_profile_names():
+            self.refresh_browsers()
+            self.refresh_jobs(force=True)
         cutoff = time.time() - HISTORY_SECONDS
         old_downloads = [key for key, item in self.downloads.items()
                          if item.get('started_at', 0) < cutoff]
