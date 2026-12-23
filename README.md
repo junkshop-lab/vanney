@@ -1,9 +1,9 @@
-# Vanney
+<img src="vanney-logo.png" width="720" alt="Vanney">
 
 複数の Microsoft Edge プロファイルを使い分け、**出口IPとダウンロード状況を一画面で見渡す** Windows用管理ツールです。  
 Vanney自体はダウンロードを行わず、各ブラウザでのDL状況だけをまとめて監視します。
 
-詳しい解説はVanney解説をご覧ください。  
+詳しい解説は[Vanney解説](EXPLANATION.md)をご覧ください。  
 ※本ソフトはほとんどAIで作成しています。
 
 ## 全体の仕組み
