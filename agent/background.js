@@ -135,6 +135,11 @@ async function focusWindow(windowId) {
   const update = {focused: true};
   if (win.state === 'minimized') update.state = 'normal';
   await chrome.windows.update(windowId, update);
+  // Vanney本体がWindows側でも前面化できるよう、表示中タブ名を返す。
+  try {
+    const tabs = await chrome.tabs.query({windowId, active: true});
+    await post({type: 'focus_result', title: tabs[0] ? tabs[0].title || '' : ''});
+  } catch (_) {}
 }
 
 async function focusExistingWindow() {
