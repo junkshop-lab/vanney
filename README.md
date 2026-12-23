@@ -6,6 +6,10 @@ Vanney自体はダウンロードを行わず、各ブラウザでのDL状況だ
 詳しい解説は[Vanney解説](EXPLANATION.md)をご覧ください。  
 ※本ソフトはほとんどAIで作成しています。
 
+## 画面イメージ
+
+<img src="vanney_demo_screenshot.png" width="900" alt="Vanney 画面イメージ（デモデータ）">
+
 ## 全体の仕組み
 
 <img src="vanney-architecture.png" width="900" alt="Vanneyの仕組み">
