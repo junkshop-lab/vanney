@@ -8,14 +8,7 @@ Vanney自体はダウンロードを行わず、各ブラウザでのDL状況だ
 
 ## 全体の仕組み
 
-```mermaid
-flowchart LR
-    S["送信専用プロファイル<br/>(Vanney Sender / 任意)"] -->|"右クリック・ポップアップでURL送信"| V["Vanney 本体<br/>(一画面で管理)"]
-    V -->|"処理するURLを開く"| E1["Edge プロファイル A<br/>(Vanney Agent / VPN等)"]
-    V -->|"処理するURLを開く"| E2["Edge プロファイル B<br/>(Vanney Agent / VPN等)"]
-    E1 -->|"出口IP・国・DL進捗を通知"| V
-    E2 -->|"出口IP・国・DL進捗を通知"| V
-```
+<img src="vanney-architecture.png" width="900" alt="Vanneyの仕組み">
 
 - **Vanney Agent**（処理用）：監視・操作対象の各Edgeプロファイルに入れる
 - **Vanney Sender**（送信専用・任意）：URL探し用のEdgeプロファイルに入れる（一覧には出ない）
