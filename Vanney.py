@@ -1,4 +1,4 @@
-import json, os, re, sys, threading, time, uuid
+import ipaddress, json, os, re, sys, threading, time, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.3.3'
+VERSION = '1.4.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -18,6 +18,34 @@ SETTINGS_FILE = os.path.join(BASE, 'settings.json')
 HISTORY_SECONDS = 24 * 60 * 60
 SPEED_WINDOW_SECONDS = 30
 AGENT_ID_RE = re.compile(r'^[A-Za-z0-9-]{8,80}$')
+
+
+def normalize_ip(value):
+    try:
+        return ipaddress.ip_address(str(value).strip()).compressed
+    except Exception:
+        return str(value or '').strip()
+
+
+def fetch_global_ips():
+    """Vanney本体から見たGlobalアドレス（IPv4/IPv6）を照会する。"""
+    found = []
+    for url in ('https://api4.ipify.org?format=json',
+                'https://api6.ipify.org?format=json',
+                'https://ipwho.is/'):
+        try:
+            request = urllib.request.Request(
+                url, headers={'User-Agent': 'Vanney'})
+            with urllib.request.urlopen(request, timeout=8) as response:
+                data = json.load(response)
+            ip = normalize_ip(data.get('ip', ''))
+            if ip and ip not in found:
+                found.append(ip)
+            if len(found) >= 2:
+                break
+        except Exception:
+            continue
+    return found
 
 
 def edge_local_state_path():
@@ -578,6 +606,7 @@ class Window(QWidget):
         self.profile_prompt_queue = []
         self.profile_prompt_active = False
         self.tick_count = 0
+        self.global_ips = set()
         self.load_history()
 
         layout = QVBoxLayout(self)
@@ -588,6 +617,9 @@ class Window(QWidget):
         head = QLabel('Vanney')
         head.setObjectName('title')
         head_row.addWidget(head)
+        self.global_ip_label = QLabel('Global IP: 確認中…')
+        self.global_ip_label.setStyleSheet('font-size:13px;color:#CBD5E1;')
+        head_row.addWidget(self.global_ip_label)
         head_row.addStretch()
         subtitle = QLabel('Agentを入れたEdgeプロファイルだけを管理')
         subtitle.setObjectName('subtitle')
@@ -643,6 +675,7 @@ class Window(QWidget):
         layout.addWidget(self.message)
 
         signals.event.connect(self.on_event)
+        self.refresh_global_ip()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(1000)
@@ -728,6 +761,22 @@ class Window(QWidget):
 
     # ---------- ブラウザ表示 ----------
 
+    def refresh_global_ip(self):
+        def worker():
+            ips = fetch_global_ips()
+            signals.event.emit({'type': 'global_ip', 'ips': ips})
+        threading.Thread(target=worker, daemon=True).start()
+
+    def is_global_ip(self, ip):
+        return bool(ip) and normalize_ip(ip) in self.global_ips
+
+    def agent_alert(self, agent):
+        if agent.get('ip_alert') == 'red':
+            return 'red'
+        if self.is_global_ip(agent.get('ip')):
+            return 'yellow'
+        return ''
+
     def refresh_browsers(self, force=False):
         with store.lock:
             agents = list(store.agents.values())
@@ -800,14 +849,7 @@ class Window(QWidget):
         if level == 'red':
             return ('ダウンロードが止まりました／失敗しました。\n'
                     '「保留」で未処理へ戻すと、別のブラウザでリトライできます。')
-        if job_status == 'completed':
-            return ('IPが変わりました。ダウンロードは完了しています。\n'
-                    '次にこのプロファイルを使う前に、IPチェックを忘れないでください。')
-        if job_status == 'downloading':
-            return ('IPが変わりました。現在のダウンロードは継続中です。\n'
-                    '次にこのプロファイルを使う前に、IPチェックを忘れないでください。')
-        return ('IPが変わりました。\n'
-                '次にこのプロファイルを使う前に、IPチェックを忘れないでください。')
+        return 'Globalアドレスです。'
 
     def update_browser_widget(self, agent):
         widgets = self.browser_widgets.get(agent['id'])
@@ -816,9 +858,13 @@ class Window(QWidget):
         state = self.agent_state(agent['id'])
         colors = {'空き': '#94A3B8', '処理中': '#38BDF8',
                   'DL中': '#22C55E', '未接続': '#475569'}
-        alert = agent.get('ip_alert') or ''
-        dot_color = {'yellow': '#FACC15', 'red': '#EF4444'}.get(
-            alert, colors.get(state, '#64748B'))
+        alert = self.agent_alert(agent)
+        if alert:
+            dot_color = {'yellow': '#FACC15', 'red': '#EF4444'}[alert]
+        elif agent.get('ip') and state != '未接続':
+            dot_color = '#22C55E'
+        else:
+            dot_color = colors.get(state, '#64748B')
         widgets['dot'].setStyleSheet(f'color:{dot_color};font-size:16px;')
         widgets['dot'].setToolTip(
             self.ip_alert_tooltip(alert) if alert else state)
@@ -1186,7 +1232,12 @@ class Window(QWidget):
                 continue
             status = job.get('status')
             widgets['status'].setText(STATUS_LABELS.get(status, status or ''))
-            alert = job.get('ip_alert') or ''
+            alert = job.get('ip_alert') if job.get('ip_alert') == 'red' else ''
+            if not alert and status in ('processing', 'downloading', 'completed'):
+                with store.lock:
+                    job_agent = store.agents.get(job.get('agent_id')) or {}
+                if self.is_global_ip(job_agent.get('ip')):
+                    alert = 'yellow'
             status_colors = {
                 'unprocessed': '#64748B', 'processing': '#38BDF8',
                 'downloading': '#22C55E', 'completed': '#22C55E',
@@ -1373,6 +1424,18 @@ class Window(QWidget):
             self.refresh_jobs(force=True)
             self.message.setText('送信専用ブラウザからURLを受け取り、未処理へ追加しました。')
             return
+        if event_type == 'global_ip':
+            ips = [normalize_ip(ip) for ip in data.get('ips') or [] if ip]
+            if ips:
+                self.global_ips = set(ips)
+                primary = next((ip for ip in ips if ':' not in ip), ips[0])
+                self.global_ip_label.setText(f'Global IP: {primary}')
+                self.global_ip_label.setToolTip(' / '.join(ips))
+            else:
+                self.global_ip_label.setText('Global IP: 確認失敗')
+            self.refresh_browsers()
+            self.refresh_jobs(force=True)
+            return
         if event_type == 'ip':
             changed = False
             acknowledged = False
@@ -1387,34 +1450,25 @@ class Window(QWidget):
                         new_ip = data.get('ip', '')
                         changed = bool(old_ip and new_ip and old_ip != new_ip)
                         if agent.get('ip_ack_pending'):
-                            # 手で再確認したら、さらに別のIPでも確認済み。
-                            acknowledged = bool(agent.get('ip_alert'))
-                            changed = False
+                            acknowledged = True
+                            agent['ip_ack_pending'] = False
+                        # 黄色は保存せず、Globalアドレスとの一致で表示時に判定する。
+                        if agent.get('ip_alert') == 'yellow':
                             agent['ip_alert'] = ''
-                            agent['ip_alert_ip'] = ''
-                            agent['ip_alert_at'] = 0
-                            agent['ip_ack_pending'] = False
-                            for job in self.jobs_for_agent(agent_id):
-                                if job.get('ip_alert') == 'yellow':
-                                    job['ip_alert'] = ''
-                        elif changed:
-                            agent['ip_alert'] = 'yellow'
-                            agent['ip_alert_ip'] = new_ip
-                            agent['ip_alert_at'] = time.time()
-                            agent['ip_ack_pending'] = False
-                            for job in self.jobs_for_agent(
-                                    agent_id, {'processing', 'downloading'}):
-                                if job.get('ip_alert') != 'red':
-                                    job['ip_alert'] = 'yellow'
                         agent['ip'] = new_ip
                         agent['country'] = data.get('country', '')
                         agent['ip_error'] = ''
                     agent['ip_updated_at'] = time.time()
                     store.dirty = True
             if changed:
-                self.message.setText(
-                    f'{self.agent_name(agent_id)} の出口IPが変わりました。'
-                    '黄色いポッチにカーソルを合わせると説明が出ます。')
+                with store.lock:
+                    current_ip = (store.agents.get(agent_id) or {}).get('ip', '')
+                if self.is_global_ip(current_ip):
+                    self.message.setText(
+                        f'{self.agent_name(agent_id)} の出口IPはGlobalアドレスです。')
+                else:
+                    self.message.setText(
+                        f'{self.agent_name(agent_id)} の出口IPが変わりました。')
                 self.refresh_jobs(force=True)
             elif acknowledged:
                 self.message.setText(
@@ -1580,6 +1634,8 @@ class Window(QWidget):
 
     def tick(self):
         self.tick_count += 1
+        if self.tick_count % 300 == 0:
+            self.refresh_global_ip()
         if self.tick_count % 5 == 0 and self.refresh_profile_names():
             self.refresh_browsers()
             self.refresh_jobs(force=True)
