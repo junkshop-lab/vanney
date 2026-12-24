@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.4.0'
+VERSION = '1.4.1'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -28,23 +28,28 @@ def normalize_ip(value):
 
 
 def fetch_global_ips():
-    """Vanney本体から見たGlobalアドレス（IPv4/IPv6）を照会する。"""
+    """Vanney本体から見たGlobalアドレスをIPv4・IPv6の両方照会する。"""
+    endpoints = {
+        4: ('https://api4.ipify.org?format=json',
+            'https://v4.ident.me/.json',
+            'https://api.ipify.org?format=json'),
+        6: ('https://api6.ipify.org?format=json',
+            'https://v6.ident.me/.json'),
+    }
     found = []
-    for url in ('https://api4.ipify.org?format=json',
-                'https://api6.ipify.org?format=json',
-                'https://ipwho.is/'):
-        try:
-            request = urllib.request.Request(
-                url, headers={'User-Agent': 'Vanney'})
-            with urllib.request.urlopen(request, timeout=8) as response:
-                data = json.load(response)
-            ip = normalize_ip(data.get('ip', ''))
-            if ip and ip not in found:
-                found.append(ip)
-            if len(found) >= 2:
-                break
-        except Exception:
-            continue
+    for version, urls in endpoints.items():
+        for url in urls:
+            try:
+                request = urllib.request.Request(
+                    url, headers={'User-Agent': 'Vanney'})
+                with urllib.request.urlopen(request, timeout=8) as response:
+                    data = json.load(response)
+                ip = normalize_ip(data.get('ip') or data.get('address', ''))
+                if ip and ipaddress.ip_address(ip).version == version:
+                    found.append(ip)
+                    break
+            except Exception:
+                continue
     return found
 
 
@@ -1428,8 +1433,10 @@ class Window(QWidget):
             ips = [normalize_ip(ip) for ip in data.get('ips') or [] if ip]
             if ips:
                 self.global_ips = set(ips)
-                primary = next((ip for ip in ips if ':' not in ip), ips[0])
-                self.global_ip_label.setText(f'Global IP: {primary}')
+                v4 = next((ip for ip in ips if ':' not in ip), '取得失敗')
+                v6 = next((ip for ip in ips if ':' in ip), '取得失敗')
+                self.global_ip_label.setText(
+                    f'Global IP: {v4} / {v6}')
                 self.global_ip_label.setToolTip(' / '.join(ips))
             else:
                 self.global_ip_label.setText('Global IP: 確認失敗')
