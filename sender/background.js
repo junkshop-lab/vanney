@@ -1,5 +1,6 @@
 const BASE_URL = 'http://127.0.0.1:8765';
 const BROWSER = navigator.userAgent.includes('Edg/') ? 'edge' : 'other';
+const msg = (key, args) => chrome.i18n.getMessage(key, args);
 
 async function showBadge(text, color) {
   try {
@@ -11,11 +12,11 @@ async function showBadge(text, color) {
 
 async function sendUrl(url) {
   if (BROWSER !== 'edge') {
-    return {ok: false, error: 'Vanney SenderはEdge専用です。'};
+    return {ok: false, error: msg('edgeOnly')};
   }
   if (!url || !/^https?:\/\//i.test(url)) {
     await showBadge('!', '#B91C1C');
-    return {ok: false, error: 'http:// または https:// のURLだけ送れます。'};
+    return {ok: false, error: msg('errUrlOnly')};
   }
   try {
     const response = await fetch(BASE_URL + '/enqueue', {
@@ -25,20 +26,20 @@ async function sendUrl(url) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok) {
-      throw new Error(data.error || ('Vanneyが ' + response.status));
+      throw new Error(data.error || msg('vanneyStatus', [String(response.status)]));
     }
     if (data.duplicate) {
-      await showBadge('済', '#92400E');
+      await showBadge(msg('badgeDuplicate'), '#92400E');
       return {ok: true, duplicate: true,
-              message: '同じURLが既にVanneyのキューにあります。'};
+              message: msg('msgDuplicate')};
     }
     await showBadge('✓', '#15803D');
     return {ok: true, added: true,
-            message: 'Vanneyの未処理キューへ追加しました。'};
+            message: msg('msgAdded')};
   } catch (error) {
     await showBadge('!', '#B91C1C');
     return {ok: false,
-            error: 'Vanneyへ送れませんでした。Vanneyが起動しているか確認してください。'};
+            error: msg('errSendFailed')};
   }
 }
 
@@ -46,12 +47,12 @@ function createMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'vanney-send-link',
-      title: 'リンクをVanneyへ送る',
+      title: msg('menuSendLink'),
       contexts: ['link'],
     });
     chrome.contextMenus.create({
       id: 'vanney-send-page',
-      title: 'このページをVanneyへ送る',
+      title: msg('menuSendPage'),
       contexts: ['page'],
     });
   });
@@ -78,7 +79,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({browser: BROWSER});
       return;
     }
-    sendResponse({ok: false, error: '不明な操作です。'});
+    sendResponse({ok: false, error: msg('errUnknownOp')});
   })();
   return true;
 });
