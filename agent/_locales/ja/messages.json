@@ -1,0 +1,53 @@
+{
+  "extDescription": {
+    "message": "このEdgeプロファイルをVanneyへ登録し、出口IPとダウンロード状況を報告します。"
+  },
+  "popupChecking": {
+    "message": "確認中…"
+  },
+  "popupDescription": {
+    "message": "このEdgeプロファイルをVanneyへ登録し、出口IPとダウンロード状況を報告します。"
+  },
+  "register": {
+    "message": "Vanneyへ登録する"
+  },
+  "unregister": {
+    "message": "登録を解除する"
+  },
+  "statusUnknown": {
+    "message": "状態を確認できませんでした。"
+  },
+  "edgeOnly": {
+    "message": "Vanney AgentはEdge専用です。"
+  },
+  "registered": {
+    "message": "Vanneyへ登録されています。"
+  },
+  "notRegistered": {
+    "message": "Vanneyへ登録されていません。"
+  },
+  "vanneyStatus": {
+    "message": "Vanneyが $ARG$",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookupStatus": {
+    "message": "$ARG$ がエラー",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookupNoIp": {
+    "message": "$ARG$ の応答にIPがありません",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  }
+}
