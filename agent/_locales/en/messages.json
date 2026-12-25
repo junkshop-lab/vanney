@@ -1,0 +1,53 @@
+{
+  "extDescription": {
+    "message": "Registers this Edge profile with Vanney and reports its exit IP and download status."
+  },
+  "popupChecking": {
+    "message": "Checking…"
+  },
+  "popupDescription": {
+    "message": "Registers this Edge profile with Vanney and reports its exit IP and download status."
+  },
+  "register": {
+    "message": "Register with Vanney"
+  },
+  "unregister": {
+    "message": "Unregister"
+  },
+  "statusUnknown": {
+    "message": "Could not check the status."
+  },
+  "edgeOnly": {
+    "message": "Vanney Agent works only in Edge."
+  },
+  "registered": {
+    "message": "Registered with Vanney."
+  },
+  "notRegistered": {
+    "message": "Not registered with Vanney."
+  },
+  "vanneyStatus": {
+    "message": "Vanney returned $ARG$",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookupStatus": {
+    "message": "$ARG$ returned an error",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookupNoIp": {
+    "message": "The response from $ARG$ contained no IP address",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  }
+}
