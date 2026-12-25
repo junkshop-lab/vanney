@@ -118,6 +118,20 @@ async function reportWindows() {
 }
 
 chrome.windows.onCreated.addListener(reportWindows);
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (!changeInfo.url) return;
+  await loadIdentity();
+  if (!enabled) return;
+  const saved = await chrome.storage.local.get(['jobTabs']);
+  const jobTabs = saved.jobTabs || {};
+  for (const [jobId, savedTabId] of Object.entries(jobTabs)) {
+    if (savedTabId === tabId) {
+      await post({type: 'url_changed', job_id: jobId, url: changeInfo.url});
+      return;
+    }
+  }
+});
+
 chrome.windows.onRemoved.addListener(reportWindows);
 chrome.downloads.onCreated.addListener(reportDownload);
 chrome.downloads.onChanged.addListener(async delta => {
