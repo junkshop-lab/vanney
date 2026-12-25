@@ -56,6 +56,8 @@ At the top of the Vanney window, the Global IP as seen from the main app is show
 
 Pressing the "Front" button brings that profile's browser to the front. While processing, the opened page is shown; while downloading, the download tab is shown. If the screen being processed changes, for example due to a redirect, the "Front" button on that row blinks to let you know. Pressing it brings the screen up and stops the blinking.
 
+"Cancel" and deleting an unprocessed URL ask for confirmation first, so a stray click does not lose a URL. Deleting a finished URL needs no confirmation. (v1.6.1)
+
 ## 5. Using Vanney
 
 Vanney requires Python and PySide6. The main app is `Vanney.py`; running it opens the dashboard.
@@ -138,6 +140,8 @@ Vanneyで、キューに入っているURLを選んで、空いているプロ�
 Vanneyの画面上部には、本体から見たGlobal IPが表示されます。プロファイルの出口IPがGlobal IPと一致すると、黄色のポッチが付きます。VPNを通っていない、素のアドレスで出ているという目印です。一致しなければ緑のポッチです。ダウンロードが止まったり失敗したりすると、赤いポッチになります。
 
 「前面」ボタンを押すと、そのプロファイルのブラウザが前面に出ます。処理中なら開いたページ、DL中ならダウンロードのタブが表示されます。処理中の画面がリダイレクトなどで変わると、その行の「前面」ボタンが点滅して知らせます。押すと画面が出て点滅が止まります。
+
+「中止」と未処理URLの「削除」は、押すと確認ダイアログが出ます。誤って押してもURLは消えません。完了したURLの削除は確認なしで消えます（v1.6.1）。
 
 ## 5. Vanneyの利用
 

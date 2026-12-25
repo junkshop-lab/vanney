@@ -72,6 +72,7 @@ Use it only if you understand what installing an extension in developer mode mea
 - Progress is shown to two decimal places; speed is the average over the last 30 seconds.
 - "Hold" returns the URL to unprocessed. It does not close the open tab.
 - "Cancel" stops handling the URL in Vanney. It does not stop the browser tab or the download itself.
+- "Cancel" and deleting an unprocessed URL ask for confirmation first, so a stray click does not lose a URL. Deleting a finished URL needs no confirmation. (v1.6.1)
 - Downloads not handed over by Vanney also appear in the URL list if they start in a registered browser.
 
 For details, see the bundled `README.txt`.
@@ -176,6 +177,7 @@ Vanney Agentの権限は、タブ、ダウンロード、保存領域、アラ�
 - 進捗は小数点以下2桁まで表示し、速度は直近30秒間の平均で計算します。
 - 「保留」はURLを未処理へ戻します。開いているタブは閉じません。
 - 「中止」はVanneyでの処理をやめます。ブラウザ側のタブやダウンロード自体は止めません。
+- 「中止」と未処理URLの「削除」は、押すと確認ダイアログが出ます。誤って押してもURLは消えません。完了したURLの削除は確認なしで消えます（v1.6.1）。
 - Vanneyから渡していないダウンロードも、登録済みブラウザで始まればURL一覧へ表示します。
 
 詳しくは、同梱の `README.txt` をお読みください。

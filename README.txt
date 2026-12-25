@@ -1,4 +1,4 @@
-Vanney v1.6.0 (Agent registration)
+Vanney v1.6.1 (Agent registration)
 
 A management tool for using several browser profiles side by
 side to download files in parallel.
@@ -89,6 +89,9 @@ Usage
   again in another browser. It does not close the open tab.
 - "Cancel" stops handling the URL in Vanney. It does not stop
   the browser tab or the download itself.
+- "Cancel" and deleting an unprocessed URL ask for
+  confirmation first, so a stray click does not lose a URL.
+  Deleting a finished URL needs no confirmation.
 - Download history and completed URLs are kept for the last
   day only.
 - Vanney does not pause or resume downloads.
@@ -127,7 +130,7 @@ ipinfo and ipapi.co in that order.
 Japanese / 日本語
 ================================================================
 
-Vanney v1.6.0（Agent登録方式）
+Vanney v1.6.1（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。
@@ -206,6 +209,9 @@ URL送信専用プロファイル（任意）
   します。開いているタブは閉じません。
 - 「中止」はVanneyでの処理をやめます。ブラウザ側のタブや
   ダウンロード自体は止めません。
+- 「中止」と未処理URLの「削除」は、押すと確認ダイアログが
+  出ます。誤って押してもURLは消えません。完了したURLの
+  削除は確認なしで消えます（v1.6.1）。
 - ダウンロード履歴と完了したURLは直近1日分だけ残します。
 - 一時停止・再開はしません。
 - Vanneyから渡していないダウンロードも、登録済みブラウザで始まれば

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.6.0'
+VERSION = '1.6.1'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -126,6 +126,14 @@ STRINGS = {
     'hold': {'ja': '保留', 'en': 'Hold'},
     'cancel': {'ja': '中止', 'en': 'Cancel'},
     'delete': {'ja': '削除', 'en': 'Delete'},
+    'cancel_confirm': {
+        'ja': 'このURLの処理を中止しますか？\n{target}\n'
+              'ブラウザ側のタブやダウンロードは止まりません。',
+        'en': 'Cancel handling this URL?\n{target}\n'
+              'The browser tab and download will not be stopped.'},
+    'delete_confirm': {
+        'ja': 'このURLを一覧から削除しますか？\n{target}',
+        'en': 'Delete this URL from the list?\n{target}'},
     'idle_available': {'ja': '空きあり', 'en': 'Idle available'},
     'idle_none': {'ja': '空きなし', 'en': 'No idle profile'},
     'unknown_size': {'ja': '不明', 'en': 'unknown'},
@@ -1673,9 +1681,17 @@ class Window(QWidget):
         self.refresh_jobs(force=True)
         self.message.setText(tr('msg_held'))
 
+    def job_target_label(self, job):
+        return job.get('filename') or job.get('url') or ''
+
     def cancel_job(self, job_id):
         job = self.find_job(job_id)
         if not job:
+            return
+        answer = QMessageBox.question(
+            self, 'Vanney',
+            tr('cancel_confirm', target=self.job_target_label(job)))
+        if answer != QMessageBox.Yes:
             return
         job['status'] = 'cancelled'
         job['finished_at'] = time.time()
@@ -1686,6 +1702,15 @@ class Window(QWidget):
         self.message.setText(tr('msg_cancelled'))
 
     def delete_job(self, job_id):
+        job = self.find_job(job_id)
+        if not job:
+            return
+        if job.get('status') == 'unprocessed':
+            answer = QMessageBox.question(
+                self, 'Vanney',
+                tr('delete_confirm', target=self.job_target_label(job)))
+            if answer != QMessageBox.Yes:
+                return
         store.jobs = [job for job in store.jobs if job.get('id') != job_id]
         store.dirty = True
         store.save_settings()
