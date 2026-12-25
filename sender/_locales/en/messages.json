@@ -1,0 +1,55 @@
+{
+  "extDescription": {
+    "message": "Sends URLs from this Edge profile to the Vanney queue. This profile does not become a registered browser."
+  },
+  "popupDescription1": {
+    "message": "This profile only sends URLs. It does not appear among the registered browsers in Vanney."
+  },
+  "popupDescription2": {
+    "message": "You can also right-click a link or page and choose \"Send to Vanney\"."
+  },
+  "sendCurrent": {
+    "message": "Send current page to Vanney"
+  },
+  "sending": {
+    "message": "Sending…"
+  },
+  "sendFailed": {
+    "message": "Could not send."
+  },
+  "edgeOnly": {
+    "message": "Vanney Sender works only in Edge."
+  },
+  "menuSendLink": {
+    "message": "Send link to Vanney"
+  },
+  "menuSendPage": {
+    "message": "Send this page to Vanney"
+  },
+  "errUrlOnly": {
+    "message": "Only http:// or https:// URLs can be sent."
+  },
+  "errSendFailed": {
+    "message": "Could not send to Vanney. Check that Vanney is running."
+  },
+  "msgDuplicate": {
+    "message": "The same URL is already in the Vanney queue."
+  },
+  "msgAdded": {
+    "message": "Added to the Vanney unprocessed queue."
+  },
+  "badgeDuplicate": {
+    "message": "OK"
+  },
+  "errUnknownOp": {
+    "message": "Unknown operation."
+  },
+  "vanneyStatus": {
+    "message": "Vanney returned $ARG$",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  }
+}
