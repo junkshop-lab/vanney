@@ -32,10 +32,10 @@ async function lookup() {
   for (const source of SOURCES) {
     try {
       const response = await fetch(source.url, {cache: 'no-store'});
-      if (!response.ok) throw new Error(source.url + ' が ' + response.status);
+      if (!response.ok) throw new Error(chrome.i18n.getMessage('lookupStatus', [source.url + ' / ' + response.status]));
       const picked = source.pick(await response.json());
       if (picked && picked.ip) return picked;
-      throw new Error(source.url + ' の応答にIPがありません');
+      throw new Error(chrome.i18n.getMessage('lookupNoIp', [source.url]));
     } catch (error) {
       errors.push(error.message);
     }
@@ -250,7 +250,7 @@ async function pollCommands() {
         BASE_URL + '/commands?agent_id=' + encodeURIComponent(agentId) +
         '&browser=' + BROWSER,
         {cache: 'no-store'});
-      if (!response.ok) throw new Error('Vanneyが ' + response.status);
+      if (!response.ok) throw new Error(chrome.i18n.getMessage('vanneyStatus', [String(response.status)]));
       const data = await response.json();
       if (data.command) await handleCommand(data.command);
       await reportActiveDownloads();

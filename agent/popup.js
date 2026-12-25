@@ -1,4 +1,10 @@
+const msg = (key) => chrome.i18n.getMessage(key);
+document.documentElement.lang = chrome.i18n.getUILanguage();
 const status = document.getElementById('status');
+status.textContent = msg('popupChecking');
+document.getElementById('description').textContent = msg('popupDescription');
+document.getElementById('register').textContent = msg('register');
+document.getElementById('unregister').textContent = msg('unregister');
 const register = document.getElementById('register');
 const unregister = document.getElementById('unregister');
 
@@ -8,18 +14,18 @@ async function send(type) {
 
 function show(result) {
   if (!result) {
-    status.textContent = '状態を確認できませんでした。';
+    status.textContent = msg('statusUnknown');
     return;
   }
   if (result.browser !== 'edge') {
-    status.textContent = 'Vanney AgentはEdge専用です。';
+    status.textContent = msg('edgeOnly');
     register.disabled = true;
     unregister.disabled = true;
     return;
   }
   status.textContent = result.enabled
-    ? 'Vanneyへ登録されています。'
-    : 'Vanneyへ登録されていません。';
+    ? msg('registered')
+    : msg('notRegistered');
   register.disabled = result.enabled;
   unregister.disabled = !result.enabled;
 }

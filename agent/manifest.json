@@ -6,7 +6,8 @@
   "background": {
     "service_worker": "background.js"
   },
-  "description": "このEdgeプロファイルをVanneyへ登録し、出口IPとダウンロード状況を報告します。",
+  "default_locale": "en",
+  "description": "__MSG_extDescription__",
   "host_permissions": [
     "https://ipwho.is/*",
     "https://get.geojs.io/*",
@@ -22,5 +23,5 @@
     "tabs",
     "downloads"
   ],
-  "version": "1.5.0"
+  "version": "1.6.0"
 }
