@@ -8,7 +8,7 @@ Enter the URL of a file you want to download and choose the profile that should 
 
 <img src="vanney-architecture.png" width="900" alt="How Vanney works">
 
-For a detailed explanation, see [Vanney Explanation](EXPLANATION.md) (in Japanese).
+For a detailed explanation, see [Vanney Explanation](EXPLANATION.md).
 
 For Windows. Free to use, with no warranty and no support.
 This software was made almost entirely with AI.

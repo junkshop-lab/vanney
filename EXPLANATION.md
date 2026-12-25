@@ -1,3 +1,86 @@
+# Vanney Explanation
+
+## 1. What is a browser profile?
+
+The idea is the same in Chrome, but the steps below assume Edge. Note that in Japanese, Chrome calls it 「プロフィール」 while Edge calls it 「プロファイル」; in English, both are simply "profile".
+
+As you use a browser, favorites, history, extensions, sign-in state, and so on keep piling up. These are recorded as a "profile" for each user. Think of a profile as a persona within the browser.
+
+Clicking the round icon at the top right of the browser shows the profile you are currently using.
+
+But have you ever wanted to use the same browser separately for work and for personal use?
+
+If you use one profile for both work and personal use, sign-in states get mixed up. You want to sign in with your personal account, but you get signed in automatically with your work account. Favorites and history get mixed together too. "Wait, am I signed in as work or as personal right now?" is a common story.
+
+## 2. Creating multiple profiles
+
+Clicking the icon at the top right shows a list, with an item "Set up new profile" below it. You can create a profile separate from the one you are using now.
+
+Let's create a personal one. You will be asked to choose between "Sign in to sync data" and "Start without your data". If you sign in and turn sync on, favorites, passwords, settings, extensions, and so on will be aligned with other profiles and other PCs. If you want a different environment per profile, separating them becomes almost meaningless. For a profile whose environment you want to change, choose "Start without your data" and do not sign in. Install the extensions you need individually, afterwards.
+
+Once a profile is created, you can later launch the browser, click the icon at the top right, and call up that profile from the list shown.
+
+However, more profiles means more windows. The taskbar fills with identical Edge icons, and it gradually becomes unclear which window belongs to which profile.
+
+In particular, when downloading files in parallel, you lose track of what you were downloading in which window.
+
+## 3. The Vanney concept
+
+Vanney is a tool for downloading files in parallel across multiple profiles at the same time.
+
+Vanney does not replace the browser. Profile creation, extension management, and the downloads themselves are all done by the browser. Vanney is a dashboard for managing them.
+
+You put the URL of a file you want to download into Vanney's queue. Next, you specify a free profile and hand the URL to it. The page then opens in that profile's browser. Proceed with the actions on the page manually, as usual. Once the download starts, its progress, speed, and expected finish are listed in Vanney.
+
+The IP of each profile is also shown together. For a profile using a VPN extension, its exit IP is shown.
+
+Even if you no longer know which window is which profile, you can bring the browser you want to the front from Vanney.
+
+## 4. Vanney features
+
+Vanney consists of the main app and extensions installed in the browser.
+
+Vanney uses two kinds of profiles: a profile for finding URLs and sending them to Vanney, and profiles that actually do the downloading. In the former, you install the "Vanney Sender" extension. In the latter, you install the "Vanney Agent".
+
+![How Vanney works](vanney-architecture.png)
+
+In a profile with Sender installed, right-click a link you want to download and choose "Send link to Vanney", and the URL goes into Vanney's queue.
+
+A profile with Agent installed is registered in Vanney and shown in the list. Profile name, status (offline / idle / processing / downloading), exit IP, and country are lined up.
+
+In Vanney, select a URL in the queue, specify a free profile, and press the Start button. The URL is sent to the Agent, and the Agent that receives it opens a window. After that, proceed with your usual download steps manually. If you have installed a VPN extension yourself, do that handling here.
+
+When a download starts, Vanney shows a progress bar and percentage, speed, remaining time, and expected finish. A failed URL can be returned to unprocessed and retried in another profile. Even if you quit Vanney while downloads are running, the downloads in each browser do not stop.
+
+At the top of the Vanney window, the Global IP as seen from the main app is shown. If a profile's exit IP matches the Global IP, a yellow dot appears. It is a sign that traffic is going out with your plain address, not through a VPN. If it does not match, the dot is green. If a download stops or fails, the dot turns red.
+
+Pressing the "Front" button brings that profile's browser to the front. While processing, the opened page is shown; while downloading, the download tab is shown. If the screen being processed changes, for example due to a redirect, the "Front" button on that row blinks to let you know. Pressing it brings the screen up and stops the blinking.
+
+## 5. Using Vanney
+
+Vanney requires Python and PySide6. The main app is `Vanney.py`; running it opens the dashboard.
+
+Install Agent into the profiles used for downloading. The initial setup is done once per profile.
+
+The main window can be switched between Japanese and English with the JA/EN toggle at the top right. The Agent and Sender displays follow the browser's language.
+
+1. Start Vanney.
+2. Open the Edge profile you want to register. You can use a profile you have been using as is.
+3. Type `edge://extensions` in the address bar and open it.
+4. Turn on "Developer mode" on the left.
+5. Press "Load unpacked" and choose the `agent` folder.
+6. A profile selection screen appears in Vanney, so choose the profile into which you installed this Agent.
+
+Registration is now complete. From then on, the Edge profile name is shown as is. If you change the name on the Edge side, Vanney follows. Install the same `agent` folder into every profile you want to register.
+
+Install Sender into the profile used to find URLs and send them to Vanney. The steps are the same as for Agent, loading the `sender` folder. Sender is not required. You can also register URLs in the queue by copying and pasting them by hand. The Sender profile is not shown in Vanney's list.
+
+Browsers are launched on the Edge side, as usual. Vanney does not launch them. After that, it is a repetition of putting URLs into the queue and handing them to a free profile in Vanney.
+
+Neither of these two extensions has passed store review. They have no signature and no automatic updates. That is why they must be installed in developer mode. This is also a security concern, so please use them at your own risk. Do not move or rename the `agent` and `sender` folders after loading them.
+
+---
+
 # Vanney解説
 
 ## 1. ブラウザのプロファイルとは
@@ -61,6 +144,8 @@ Vanneyの画面上部には、本体から見たGlobal IPが表示されます�
 Vanneyを使うには、PythonとPySide6が必要です。本体は `Vanney.py` で、実行するとダッシュボードが開きます。
 
 DLに使うプロファイルにはAgentをインストールします。初回設定は、プロファイルごとに一度だけ行います。
+
+本体の画面は右上のJA/ENトグルで日本語と英語を切り替えられます。AgentとSenderの表示は、ブラウザの言語に追随します。
 
 1. Vanneyを起動します。
 2. 登録したいEdgeプロファイルを開きます。以前から使っているプロファイルをそのまま使えます。
