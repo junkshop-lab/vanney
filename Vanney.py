@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.4.1'
+VERSION = '1.5.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -589,6 +589,18 @@ class TooltipFilter(QObject):
         return False
 
 
+class IdleComboBox(QComboBox):
+    """開いた瞬間に、その時点で空きのプロファイルだけへ並べ直す選択肢。"""
+
+    def __init__(self, rebuild):
+        super().__init__()
+        self._rebuild = rebuild
+
+    def showPopup(self):
+        self._rebuild(self)
+        super().showPopup()
+
+
 class Window(QWidget):
     def __init__(self):
         super().__init__()
@@ -1134,31 +1146,10 @@ class Window(QWidget):
             widgets['alert_dot'] = alert_dot
 
             if job.get('status') == 'unprocessed':
-                combo = QComboBox()
-                with store.lock:
-                    agents = list(store.agents.values())
-                if not agents:
-                    combo.addItem('登録なし', '')
-                for agent in agents:
-                    state = self.agent_state(agent['id'])
-                    combo.addItem(
-                        f"{self.agent_display_name(agent)}（{state}）",
-                        agent['id'])
-                    if state != '空き':
-                        item = combo.model().item(combo.count() - 1)
-                        if item:
-                            item.setEnabled(False)
-                preferred = job.get('preferred_agent_id') or ''
-                index = combo.findData(preferred)
-                if index >= 0:
-                    combo.setCurrentIndex(index)
-                else:
-                    for candidate in range(combo.count()):
-                        agent_id = combo.itemData(candidate)
-                        if agent_id and self.agent_is_idle(agent_id):
-                            combo.setCurrentIndex(candidate)
-                            job['preferred_agent_id'] = agent_id
-                            break
+                combo = IdleComboBox(
+                    lambda box, job_id=job['id']:
+                    self.rebuild_idle_combo(box, job_id))
+                self.rebuild_idle_combo(combo, job['id'])
                 combo.currentIndexChanged.connect(
                     lambda _index, job_id=job['id'], box=combo:
                     self.preferred_agent_changed(job_id, box.currentData() or ''))
@@ -1220,6 +1211,30 @@ class Window(QWidget):
             self.table.setCellWidget(row, 5, actions)
             self.row_widgets[job['id']] = widgets
         self.update_job_rows()
+
+    def idle_agents(self):
+        with store.lock:
+            agents = list(store.agents.values())
+        return [agent for agent in agents
+                if self.agent_state(agent['id']) == '空き']
+
+    def rebuild_idle_combo(self, combo, job_id):
+        job = self.find_job(job_id)
+        preferred = (job or {}).get('preferred_agent_id') or ''
+        idle = self.idle_agents()
+        if preferred and preferred not in {a['id'] for a in idle}:
+            preferred = ''
+            if job:
+                job['preferred_agent_id'] = ''
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem('空きあり' if idle else '空きなし', '')
+        for agent in idle:
+            combo.addItem(self.agent_display_name(agent), agent['id'])
+        index = combo.findData(preferred) if preferred else 0
+        combo.setCurrentIndex(max(0, index))
+        combo.setEnabled(bool(idle))
+        combo.blockSignals(False)
 
     def preferred_agent_changed(self, job_id, agent_id):
         job = self.find_job(job_id)
@@ -1306,10 +1321,26 @@ class Window(QWidget):
                 widgets['rate_top'].setText('-')
                 widgets['rate_bottom'].setText('-')
 
+            combo = widgets.get('combo')
+            if status == 'unprocessed' and combo is not None:
+                if not combo.view().isVisible():
+                    self.rebuild_idle_combo(combo, job['id'])
             buttons = widgets['buttons']
             preferred = job.get('preferred_agent_id') or ''
+            can_process = bool(preferred) and self.agent_is_idle(preferred)
             buttons['process'].setVisible(status == 'unprocessed')
-            buttons['process'].setEnabled(bool(preferred) and self.agent_is_idle(preferred))
+            buttons['process'].setEnabled(can_process)
+            buttons['process'].setToolTip(
+                '' if can_process else '空きのプロファイルを選んでください。')
+            attention = bool(job.get('attention')) and status == 'processing'
+            if attention and self.tick_count % 2 == 0:
+                buttons['front'].setStyleSheet(
+                    'background:#F59E0B;color:#111827;font-weight:bold;')
+            else:
+                buttons['front'].setStyleSheet('')
+            buttons['front'].setToolTip(
+                '画面が変わりました。前面に出して確認してください。'
+                if attention else '')
             buttons['front'].setVisible(status in ('processing', 'downloading'))
             buttons['front'].setEnabled(store.is_connected(job.get('agent_id', '')))
             buttons['hold'].setVisible(status in ('processing', 'cancelled', 'failed'))
@@ -1332,6 +1363,8 @@ class Window(QWidget):
         job['finished_at'] = 0
         job['download_key'] = ''
         job['filename'] = ''
+        job['current_url'] = job['url']
+        job['attention'] = False
         store.dirty = True
         store.save_settings()
         allow_foreground()
@@ -1344,6 +1377,9 @@ class Window(QWidget):
 
     def front_job(self, job_id):
         job = self.find_job(job_id)
+        if job and job.get('attention'):
+            job['attention'] = False
+            store.dirty = True
         if not job or not store.is_connected(job.get('agent_id', '')):
             return
         if job.get('status') == 'downloading':
@@ -1507,6 +1543,19 @@ class Window(QWidget):
                 self.refresh_jobs(force=True)
                 self.message.setText(
                     f"URLを開けませんでした: {data.get('error', '不明なエラー')}")
+            return
+        if event_type == 'url_changed':
+            job = self.find_job(data.get('job_id', ''))
+            new_url = str(data.get('url') or '')
+            if (job and job.get('status') == 'processing' and new_url
+                    and new_url != job.get('current_url')):
+                job['current_url'] = new_url
+                job['attention'] = True
+                store.dirty = True
+                self.message.setText(
+                    f"{self.agent_name(agent_id)} の画面が変わりました。"
+                    '「前面」で確認してください。')
+                self.refresh_jobs()
             return
         if event_type == 'download':
             self.on_download(agent_id, data.get('download') or {})
