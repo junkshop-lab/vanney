@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.6.1'
+VERSION = '1.6.2'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -401,6 +401,7 @@ class Store:
         self.last_window_seen = {}
         self.next_agent_number = 1
         self.language = default_language()
+        self.column_widths = None
         self.dirty = False
         self.load_settings()
 
@@ -424,6 +425,10 @@ class Store:
         if settings.get('language') in ('ja', 'en'):
             self.language = settings['language']
             globals()['LANG'] = self.language
+        widths = settings.get('column_widths')
+        if (isinstance(widths, list) and len(widths) == 6 and
+                all(isinstance(w, (int, float)) and w > 0 for w in widths)):
+            self.column_widths = [int(w) for w in widths]
         try:
             self.next_agent_number = max(1, int(settings.get('next_agent_number', 1)))
         except Exception:
@@ -439,6 +444,8 @@ class Store:
                 'next_agent_number': self.next_agent_number,
                 'language': self.language,
             }
+            if self.column_widths:
+                settings['column_widths'] = list(self.column_widths)
             self.dirty = False
         try:
             with open(SETTINGS_FILE, 'w', encoding='utf-8') as f:
@@ -887,10 +894,13 @@ class Window(QWidget):
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(self.table_headers())
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
-        for column, width in self.table_widths():
-            header.setSectionResizeMode(column, QHeaderView.Fixed)
-            self.table.setColumnWidth(column, width)
+        self._applying_widths = False
+        self._table_viewport_width = None
+        for column in range(6):
+            header.setSectionResizeMode(column, QHeaderView.Interactive)
+        self.apply_column_widths(self.initial_column_widths())
+        header.sectionResized.connect(self.on_section_resized)
+        header.sectionDoubleClicked.connect(self.reset_column_widths)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionMode(QTableWidget.NoSelection)
         self.table.verticalHeader().setVisible(False)
@@ -927,6 +937,95 @@ class Window(QWidget):
             return ((1, 104), (2, 164), (3, 235), (4, 205), (5, 262))
         return ((1, 78), (2, 150), (3, 235), (4, 185), (5, 205))
 
+    @staticmethod
+    def column_min_widths():
+        # 操作欄はボタン3個（前面・保留・中止 / Front・Hold・Cancel）が
+        # 収まる幅を下限にする。英語の方が文言が長い分広い。
+        if LANG == 'en':
+            return (140, 92, 100, 140, 120, 200)
+        return (140, 64, 100, 140, 120, 170)
+
+    def default_column_widths(self):
+        widths = [0] * 6
+        for column, width in self.table_widths():
+            widths[column] = width
+        viewport = self.table.viewport().width()
+        if viewport < 400:  # 起動直後はまだ実寸でない
+            viewport = self.width() - 20
+        widths[0] = max(self.column_min_widths()[0],
+                        viewport - sum(widths[1:]))
+        return widths
+
+    def initial_column_widths(self):
+        if store.column_widths:
+            mins = self.column_min_widths()
+            return [max(w, m) for w, m in zip(store.column_widths, mins)]
+        return self.default_column_widths()
+
+    def apply_column_widths(self, widths):
+        self._applying_widths = True
+        try:
+            for column, width in enumerate(widths):
+                self.table.setColumnWidth(column, int(width))
+        finally:
+            self._applying_widths = False
+
+    def current_column_widths(self):
+        return [self.table.columnWidth(c) for c in range(6)]
+
+    def on_section_resized(self, column, old_width, new_width):
+        if self._applying_widths:
+            return
+        minimum = self.column_min_widths()[column]
+        if new_width < minimum:
+            self.apply_column_widths(
+                [minimum if c == column else w
+                 for c, w in enumerate(self.current_column_widths())])
+            new_width = minimum
+        if column != 0:
+            # URL欄で吸収して、表全体の幅を保つ
+            widths = self.current_column_widths()
+            absorbed = widths[0] - (new_width - old_width)
+            if absorbed >= self.column_min_widths()[0]:
+                widths[0] = absorbed
+                self.apply_column_widths(widths)
+        store.column_widths = self.current_column_widths()
+        store.dirty = True
+        store.save_settings()
+
+    def reset_column_widths(self, _column=None):
+        store.column_widths = None
+        store.dirty = True
+        store.save_settings()
+        self.apply_column_widths(self.default_column_widths())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not hasattr(self, 'table') or not hasattr(self, '_table_viewport_width'):
+            return
+        # 表の実寸はレイアウト確定後でないと読めないので、少し遅らせる
+        if not getattr(self, '_width_sync_pending', False):
+            self._width_sync_pending = True
+            QTimer.singleShot(0, self.sync_table_width)
+
+    def sync_table_width(self):
+        self._width_sync_pending = False
+        viewport = self.table.viewport().width()
+        if viewport <= 0:
+            return
+        if self._table_viewport_width is None:
+            self._table_viewport_width = viewport
+            if not store.column_widths:
+                # 実寸が分かった時点でURL欄を残り幅に合わせる
+                self.apply_column_widths(self.default_column_widths())
+            return
+        delta = viewport - self._table_viewport_width
+        self._table_viewport_width = viewport
+        if delta:
+            widths = self.current_column_widths()
+            widths[0] = max(self.column_min_widths()[0], widths[0] + delta)
+            self.apply_column_widths(widths)
+
     def render_global_ip(self):
         if self.global_ip_state == 'checking':
             self.global_ip_label.setText(tr('global_ip_checking'))
@@ -956,8 +1055,17 @@ class Window(QWidget):
         self.add_button.setText(tr('add'))
         self.clear_button.setText(tr('clear_finished'))
         self.table.setHorizontalHeaderLabels(self.table_headers())
-        for column, width in self.table_widths():
-            self.table.setColumnWidth(column, width)
+        if store.column_widths:
+            # ユーザーが変えた幅は保つ。新しい言語の最小幅に
+            # 足りない欄だけ、ボタン等が収まるよう広げる。
+            widths = [max(w, m) for w, m in
+                      zip(self.current_column_widths(),
+                          self.column_min_widths())]
+            self.apply_column_widths(widths)
+            store.column_widths = widths
+            store.save_settings()
+        else:
+            self.apply_column_widths(self.default_column_widths())
         self.render_global_ip()
         self.message.setText(tr('guidance'))
         self.refresh_browsers(force=True)

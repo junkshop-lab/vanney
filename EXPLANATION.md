@@ -58,6 +58,8 @@ Pressing the "Front" button brings that profile's browser to the front. While pr
 
 "Cancel" and deleting an unprocessed URL ask for confirmation first, so a stray click does not lose a URL. Deleting a finished URL needs no confirmation. (v1.6.1)
 
+Column widths in the URL list can be changed by dragging the header borders. They are remembered for the next start. Double-click a header to return to the default widths. The Actions column cannot be made so narrow that its buttons no longer fit. (v1.6.2)
+
 ## 5. Using Vanney
 
 Vanney requires Python and PySide6. The main app is `Vanney.py`; running it opens the dashboard.
@@ -142,6 +144,8 @@ Vanneyの画面上部には、本体から見たGlobal IPが表示されます�
 「前面」ボタンを押すと、そのプロファイルのブラウザが前面に出ます。処理中なら開いたページ、DL中ならダウンロードのタブが表示されます。処理中の画面がリダイレクトなどで変わると、その行の「前面」ボタンが点滅して知らせます。押すと画面が出て点滅が止まります。
 
 「中止」と未処理URLの「削除」は、押すと確認ダイアログが出ます。誤って押してもURLは消えません。完了したURLの削除は確認なしで消えます（v1.6.1）。
+
+URL一覧の欄の幅は、見出しの境界をドラッグして変えられます。幅は保存され、次回起動でも保たれます。見出しをダブルクリックすると初期の幅に戻ります。操作欄はボタンが収まらなくなるほど狭くはできません（v1.6.2）。
 
 ## 5. Vanneyの利用
 
