@@ -1,0 +1,55 @@
+{
+  "extDescription": {
+    "message": "このEdgeプロファイルから、URLをVanneyの未処理キューへ送ります。Vanneyの登録ブラウザにはなりません。"
+  },
+  "popupDescription1": {
+    "message": "このプロファイルはURL送信専用です。Vanneyの登録ブラウザには表示されません。"
+  },
+  "popupDescription2": {
+    "message": "リンクやページを右クリックして「Vanneyへ送る」こともできます。"
+  },
+  "sendCurrent": {
+    "message": "現在のページをVanneyへ送る"
+  },
+  "sending": {
+    "message": "送信中…"
+  },
+  "sendFailed": {
+    "message": "送信できませんでした。"
+  },
+  "edgeOnly": {
+    "message": "Vanney SenderはEdge専用です。"
+  },
+  "menuSendLink": {
+    "message": "リンクをVanneyへ送る"
+  },
+  "menuSendPage": {
+    "message": "このページをVanneyへ送る"
+  },
+  "errUrlOnly": {
+    "message": "http:// または https:// のURLだけ送れます。"
+  },
+  "errSendFailed": {
+    "message": "Vanneyへ送れませんでした。Vanneyが起動しているか確認してください。"
+  },
+  "msgDuplicate": {
+    "message": "同じURLが既にVanneyのキューにあります。"
+  },
+  "msgAdded": {
+    "message": "Vanneyの未処理キューへ追加しました。"
+  },
+  "badgeDuplicate": {
+    "message": "済"
+  },
+  "errUnknownOp": {
+    "message": "不明な操作です。"
+  },
+  "vanneyStatus": {
+    "message": "Vanneyが $ARG$",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  }
+}
