@@ -1,8 +1,77 @@
+About distributing Vanney (license notice)
+=========================================
+
+■ Vanney itself
+The Vanney source code is the copyrighted work of junkshop-lab.
+By the author's decision, you may use it freely under the
+following conditions:
+  - Free to use, copy and redistribute
+  - No support
+  - No warranty (the author is not liable for any damage)
+* These conditions were set by the author. Include this file
+  when redistributing.
+
+■ Components Vanney uses, and their licenses
+The Vanney exe bundles the open-source components below.
+They are distributed under licenses separate from Vanney itself.
+
+1. Qt / PySide6 (GUI library) — GNU LGPL v3
+   - You do not need to publish the Vanney source code.
+   - You must, however, do the following:
+     a) Include this file and LGPL-3.0.txt in the distribution.
+     b) State that the Qt/PySide6 parts are LGPL (this file
+        serves that purpose).
+     c) Let users replace Qt/PySide6.
+        -> In onedir form (distributing the whole dist\Vanney
+           folder), the Qt DLLs are separate files in the
+           _internal folder, so this condition is met.
+           Onefile form makes replacement difficult, so use
+           onedir for distribution.
+     d) Point to where the Qt/PySide6 source code is available
+        (URLs below).
+        Qt source: https://download.qt.io/
+        PySide6 source: https://code.qt.io/cgit/pyside/pyside-setup.git/
+        PySide6 (PyPI): https://pypi.org/project/PySide6/
+   - Full license text: see the bundled LGPL-3.0.txt.
+   - Qt also bundles third-party libraries such as OpenSSL,
+     whose license notices may be required by Qt.
+     See Qt's official licensing information
+     (https://www.qt.io/licensing/) for details.
+
+2. Python (runtime) — PSF license (permissive)
+   - Free redistribution is allowed. It does not affect
+     Vanney's own conditions.
+
+3. PyInstaller (exe builder) — GPL v2 + bootloader exception
+   - PyInstaller has an exception allowing the exe you build
+     to be distributed under any license. Using PyInstaller
+     does not make Vanney GPL.
+
+■ Icons
+The Vanney icon and logo may be used as part of a Vanney
+distribution under the conditions above.
+
+■ Summary (what goes in the distribution folder)
+  dist\Vanney\Vanney.exe          (the app)
+  dist\Vanney\_internal\...       (libraries; distribute the
+                                   whole folder)
+  agent\...                       (Agent to load into Edge)
+  sender\...                      (Sender to load into Edge)
+  README.txt
+  LICENSE-NOTICE.txt              (this file)
+  LGPL-3.0.txt                    (full LGPL text)
+* This notice is not legal advice. Consult a specialist if
+  you need a formal judgment.
+
+================================================================
+Japanese / 日本語
+================================================================
+
 Vanney の配布について (ライセンス案内)
 ========================================
 
 ■ Vanney 本体について
-Vanney のソースコードは作者(マモル)の著作物です。
+Vanney のソースコードは junkshop-lab の著作物です。
 作者の意思により、以下の条件で自由に使ってもらって構いません。
   - 無料で自由に使用・複製・再配布してよい
   - サポートは行わない
@@ -47,6 +116,7 @@ Vanney のアイコンとロゴは、Vanney の配布物の一部として上記
   dist\Vanney\Vanney.exe          (本体)
   dist\Vanney\_internal\...       (ライブラリ群。フォルダごと配布)
   agent\...                       (Edgeへ読み込むAgent)
+  sender\...                      (Edgeへ読み込むSender)
   README.txt
   LICENSE-NOTICE.txt              (このファイル)
   LGPL-3.0.txt                    (LGPL 全文)

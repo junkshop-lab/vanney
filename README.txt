@@ -1,4 +1,133 @@
-Vanney v1.5.0（Agent登録方式）
+Vanney v1.6.0 (Agent registration)
+
+A management tool for using several browser profiles side by
+side to download files in parallel.
+
+Create the profiles and install the extensions you need
+beforehand. Vanney registers only Edge profiles that have the
+Vanney Agent installed, and shows each registered browser's
+exit IP and country, the processing state of each URL, and
+download status on one screen.
+
+The name is a coined word: "vanne", French for a valve or
+sluice gate, plus "-ey".
+
+First-time setup (once per profile)
+1. Run Vanney.py.
+2. Open the Edge profile you want to register. You can use a
+   profile you already use.
+3. Type edge://extensions in the address bar and open it.
+4. Turn on "Developer mode" on the left.
+5. Click "Load unpacked" and choose the agent folder.
+6. When Vanney Agent appears in the list and its switch is on,
+   a profile selection dialog appears in Vanney. Choose the
+   Edge profile you just installed the Agent into.
+7. From then on, the Edge profile name is shown as-is. Rename
+   it in Edge and Vanney follows.
+8. Install VPN extensions in each profile as usual.
+
+Installing the Agent is what registers a profile with Vanney.
+Install the same agent folder into every Edge profile you want
+to register; you do not need a separate Agent folder per
+profile.
+
+Dedicated URL sender profile (optional)
+1. Prepare an Edge profile for finding URLs.
+2. In that profile, open edge://extensions and use developer
+   mode to "Load unpacked" the sender folder.
+3. Right-click a link and choose "Send link to Vanney",
+   right-click a page and choose "Send this page to Vanney",
+   or send the current page from the Vanney Sender popup.
+4. Sent URLs go into Vanney's unprocessed queue. The sender
+   profile does not appear in the registered browser list.
+5. A URL that is already unprocessed, processing or
+   downloading is not added again as a duplicate. A completed,
+   cancelled or failed URL can be sent again to add it.
+
+Usage
+- Use the JA / EN switch at the top right of the window to
+  change the display language. The initial language follows
+  the OS locale, and your choice is remembered. The Agent
+  and Sender follow the browser's UI language.
+- Start browsers normally in Edge. Vanney does not start them.
+- The upper area shows each registered browser's state, exit
+  IP and country. States are "Idle", "Processing",
+  "Downloading" and "Offline".
+- "Front" brings that browser to the front: the URL tab while
+  processing, the downloads tab while downloading.
+- "IP" re-checks the exit IP and country. The Agent also
+  reports every 5 minutes.
+- The top of the window shows the Global IP (IPv4 / IPv6) as
+  seen from Vanney itself, checked at startup and every
+  5 minutes.
+- The dot has the same color on the browser row and the URL
+  row: yellow when the exit IP matches the Global IP, green
+  when it does not, and red when a download stops or fails.
+  The yellow dot's tooltip says "This is the global address."
+  A red row can be returned to unprocessed with "Hold" and
+  retried in another browser.
+- Profile names are shown as they are in Edge. A browser that
+  has not been matched yet shows a "Map" button.
+- "Remove" unregisters the browser from Vanney. To register
+  again, open the Vanney Agent icon at the top right of Edge
+  and press "Register with Vanney".
+- Adding a URL creates an unprocessed row. The choices show
+  only profiles that are idle at that moment ("No idle
+  profile" if none). Choose a profile and press "Start" to
+  open the URL in that browser.
+- If the page being processed changes, for example by a
+  redirect, that row's "Front" button blinks. Pressing it
+  shows the page and stops the blinking.
+- Operate the page by hand.
+- When a download starts, the same URL row becomes
+  "Downloading". The progress cell shows a bar with the
+  percentage and received / total size; the next cell shows
+  speed, remaining time and expected finish time.
+- Progress is shown to two decimal places, and GB sizes too.
+- Speed is the average over the last 30 seconds.
+- "Hold" returns the URL to unprocessed so it can be handled
+  again in another browser. It does not close the open tab.
+- "Cancel" stops handling the URL in Vanney. It does not stop
+  the browser tab or the download itself.
+- Download history and completed URLs are kept for the last
+  day only.
+- Vanney does not pause or resume downloads.
+- Downloads not handed over by Vanney also appear in the URL
+  list if they start in a registered browser.
+
+Upgrading from v1.5.0
+- Overwrite Vanney.py and the contents of the agent and sender
+  folders, and reload Vanney Agent and Vanney Sender in
+  edge://extensions in each profile. The main window now has
+  a JA / EN language switch, and the Agent and Sender follow
+  the browser's UI language.
+
+Upgrading from older versions
+- The old profiles folder is no longer used. If you do not
+  need the VPN extensions, cookies and login state of the old
+  Vanney-only profiles inside it, you can throw it away.
+- extension-profile1 to extension-profile6, the launch batch
+  files and the numbered-icon scripts are no longer used.
+- Install the new agent folder's Vanney Agent into your
+  existing Edge profiles.
+- In profiles where the old Vanney Reporter remains, remove
+  the old Reporter. The new Vanney does not accept reports
+  from it.
+- Do not move or rename the agent folder after loading it. If
+  you move it, remove the Agent and load it again from the
+  new location.
+
+Requirements: Python, PySide6, Microsoft Edge
+Example: py Vanney.py
+
+The IP check uses ipwho.is first, falling back to GeoJS,
+ipinfo and ipapi.co in that order.
+
+================================================================
+Japanese / 日本語
+================================================================
+
+Vanney v1.6.0（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。
@@ -42,6 +171,9 @@ URL送信専用プロファイル（任意）
    完了・中止・失敗したURLは、もう一度送れば追加します。
 
 使い方
+- 画面右上のJA / ENスイッチで表示言語を切り替えられます。
+  初期値はOSの言語に合わせ、選択は保存されます。Agentと
+  Senderはブラウザの表示言語に追随します。
 - ブラウザの起動はEdge側で普通に行います。Vanneyからは起動しません。
 - 上段には登録済みブラウザの状態、出口IP、国を表示します。
   状態は「空き」「処理中」「DL中」「未接続」です。
@@ -78,6 +210,13 @@ URL送信専用プロファイル（任意）
 - 一時停止・再開はしません。
 - Vanneyから渡していないダウンロードも、登録済みブラウザで始まれば
   URL一覧へ表示します。
+
+v1.5.0から入れ替える場合
+- Vanney.py と agent / sender フォルダの中身を上書きし、各
+  プロファイルの edge://extensions で Vanney Agent と
+  Vanney Sender を再読み込みしてください。本体にJA / ENの
+  言語切り替えスイッチが付き、AgentとSenderはブラウザの
+  表示言語に追随するようになりました。
 
 v1.4.xから入れ替える場合
 - Vanney.py と agent フォルダの中身を上書きし、各プロファイルの

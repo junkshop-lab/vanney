@@ -2,7 +2,7 @@ import ipaddress, json, os, re, sys, threading, time, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from PySide6.QtCore import QEvent, Qt, Signal, QObject, QTimer
+from PySide6.QtCore import QEvent, QLocale, Qt, Signal, QObject, QTimer
 from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.5.0'
+VERSION = '1.6.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -18,6 +18,202 @@ SETTINGS_FILE = os.path.join(BASE, 'settings.json')
 HISTORY_SECONDS = 24 * 60 * 60
 SPEED_WINDOW_SECONDS = 30
 AGENT_ID_RE = re.compile(r'^[A-Za-z0-9-]{8,80}$')
+
+# ---------- 言語 ----------
+# UI文言はここへ集約する。キーは内部名、値は言語ごとの表示文。
+# 既存の日本語表示は変えない。{name}などは tr() の引数で埋める。
+STRINGS = {
+    'status_unprocessed': {'ja': '未処理', 'en': 'Unprocessed'},
+    'status_processing': {'ja': '処理中', 'en': 'Processing'},
+    'status_downloading': {'ja': 'DL中', 'en': 'Downloading'},
+    'status_completed': {'ja': '完了', 'en': 'Completed'},
+    'status_cancelled': {'ja': '中止', 'en': 'Cancelled'},
+    'status_failed': {'ja': '失敗', 'en': 'Failed'},
+    'state_idle': {'ja': '空き', 'en': 'Idle'},
+    'state_processing': {'ja': '処理中', 'en': 'Processing'},
+    'state_downloading': {'ja': 'DL中', 'en': 'Downloading'},
+    'state_offline': {'ja': '未接続', 'en': 'Offline'},
+    'subtitle': {'ja': 'Agentを入れたEdgeプロファイルだけを管理',
+                 'en': 'Manages only Edge profiles with the Agent installed'},
+    'registered_browsers': {'ja': '登録ブラウザ', 'en': 'Registered browsers'},
+    'global_ip_checking': {'ja': 'Global IP: 確認中…',
+                           'en': 'Global IP: checking…'},
+    'global_ip_failed': {'ja': 'Global IP: 確認失敗',
+                         'en': 'Global IP: check failed'},
+    'ip_fetch_failed': {'ja': '取得失敗', 'en': 'failed'},
+    'url_placeholder': {'ja': 'URLを貼り付けてEnter、または「追加」',
+                        'en': 'Paste a URL and press Enter, or click Add'},
+    'add': {'ja': '追加', 'en': 'Add'},
+    'clear_finished': {'ja': '完了などを消す', 'en': 'Clear finished'},
+    'col_status': {'ja': '状態', 'en': 'Status'},
+    'col_browser': {'ja': 'ブラウザ', 'en': 'Browser'},
+    'col_progress': {'ja': '進捗', 'en': 'Progress'},
+    'col_speed_eta': {'ja': '速度・終了', 'en': 'Speed / ETA'},
+    'col_actions': {'ja': '操作', 'en': 'Actions'},
+    'guidance': {
+        'ja': '未処理のURLごとにブラウザを選んで「処理」を押してください。'
+              'ページ操作は人手で進めます。保留は未処理へ戻し、'
+              '中止はVanneyでの処理をやめます。',
+        'en': 'For each unprocessed URL, choose a browser and press Start. '
+              'Page actions are done by hand. Hold returns the URL to '
+              'unprocessed; Cancel stops handling it in Vanney.'},
+    'no_browsers': {
+        'ja': 'まだ登録されたブラウザがありません。Edgeのプロファイルへ'
+              ' agent フォルダの Vanney Agent を入れてください。',
+        'en': 'No browsers are registered yet. Install the Vanney Agent '
+              'from the agent folder into an Edge profile.'},
+    'front': {'ja': '前面', 'en': 'Front'},
+    'front_tip': {'ja': 'このブラウザを前面に出す',
+                  'en': 'Bring this browser to the front'},
+    'ip_tip': {'ja': '出口IPと国を再確認する',
+               'en': 'Re-check the exit IP and country'},
+    'mapping': {'ja': '対応付け', 'en': 'Map'},
+    'mapping_tip': {'ja': 'Edgeのプロファイルを選んで対応付ける',
+                    'en': 'Choose the Edge profile this Agent belongs to'},
+    'unregister': {'ja': '解除', 'en': 'Remove'},
+    'unregister_tip': {'ja': 'Vanneyへの登録を解除する',
+                       'en': 'Unregister from Vanney'},
+    'alert_red': {
+        'ja': 'ダウンロードが止まりました／失敗しました。\n'
+              '「保留」で未処理へ戻すと、別のブラウザでリトライできます。',
+        'en': 'The download stopped or failed.\n'
+              'Use Hold to return it to unprocessed and retry in '
+              'another browser.'},
+    'alert_yellow': {'ja': 'Globalアドレスです。',
+                     'en': 'This is your global address.'},
+    'profile_name_tip': {'ja': 'Edgeのプロファイル名',
+                         'en': 'Edge profile name'},
+    'temp_name_tip': {
+        'ja': '対応付け前は仮名です。Edgeプロファイル名ではありません。',
+        'en': 'Temporary name until mapped. Not the Edge profile name.'},
+    'temp': {'ja': '仮', 'en': 'Temp '},
+    'ip_check_failed': {'ja': 'IP確認失敗', 'en': 'IP check failed'},
+    'ip_unchecked': {'ja': 'IP未確認', 'en': 'IP not checked'},
+    'msg_fronted': {'ja': '{name} を前面に出しました。',
+                    'en': 'Brought {name} to the front.'},
+    'msg_ip_checking': {'ja': '{name} の出口IPを確認しています。',
+                        'en': 'Checking the exit IP of {name}.'},
+    'profile_list_error': {
+        'ja': 'Edgeのプロファイル一覧を読めませんでした。'
+              'Edgeを一度起動してから、もう一度お試しください。',
+        'en': 'Could not read the Edge profile list. '
+              'Start Edge once, then try again.'},
+    'choose_profile_q': {
+        'ja': '{name} は、どのEdgeプロファイルですか？\n'
+              '一覧は、このPCのEdgeに作られているプロファイル名です。',
+        'en': 'Which Edge profile is {name}?\n'
+              'The list shows the profiles created in Edge on this PC.'},
+    'msg_registered_as': {'ja': '{name} として登録しました。',
+                          'en': 'Registered as {name}.'},
+    'unregister_confirm': {
+        'ja': '{name} の登録を解除しますか？\n'
+              '処理中・DL中のURLは未処理へ戻ります。'
+              '再登録するには、Agentのポップアップから登録し直してください。',
+        'en': 'Unregister {name}?\n'
+              'URLs being processed or downloaded return to unprocessed. '
+              'To register again, use the Agent popup.'},
+    'msg_unregistered': {'ja': '{name} の登録を解除しました。',
+                         'en': 'Unregistered {name}.'},
+    'url_scheme_error': {
+        'ja': 'http:// または https:// で始まるURLを入れてください。',
+        'en': 'Enter a URL starting with http:// or https://.'},
+    'enqueue_url_error': {
+        'ja': 'http:// または https:// のURLが必要です。',
+        'en': 'An http:// or https:// URL is required.'},
+    'msg_urls_added': {'ja': 'URLを{n}件追加しました。',
+                       'en': 'Added {n} URL(s).'},
+    'process': {'ja': '処理', 'en': 'Start'},
+    'hold': {'ja': '保留', 'en': 'Hold'},
+    'cancel': {'ja': '中止', 'en': 'Cancel'},
+    'delete': {'ja': '削除', 'en': 'Delete'},
+    'idle_available': {'ja': '空きあり', 'en': 'Idle available'},
+    'idle_none': {'ja': '空きなし', 'en': 'No idle profile'},
+    'unknown_size': {'ja': '不明', 'en': 'unknown'},
+    'waiting_page': {'ja': 'ページ操作待ち', 'en': 'Waiting for page action'},
+    'choose_idle_tip': {'ja': '空きのプロファイルを選んでください。',
+                        'en': 'Choose an idle profile.'},
+    'attention_tip': {
+        'ja': '画面が変わりました。前面に出して確認してください。',
+        'en': 'The page changed. Bring it to the front and check.'},
+    'msg_choose_idle_browser': {'ja': '空きのブラウザを選んでください。',
+                                'en': 'Choose an idle browser.'},
+    'msg_opening_url': {
+        'ja': '{name} でURLを開いています。ページ操作を進めてください。',
+        'en': 'Opening the URL in {name}. Continue with the page actions.'},
+    'msg_downloads_tab': {'ja': 'ダウンロードタブを表示しました。',
+                          'en': 'Showed the downloads tab.'},
+    'msg_url_tab': {'ja': 'URLのタブを表示しました。',
+                    'en': 'Showed the URL tab.'},
+    'msg_held': {
+        'ja': 'URLを未処理へ戻しました。別のブラウザでリトライできます。',
+        'en': 'Returned the URL to unprocessed. '
+              'You can retry it in another browser.'},
+    'msg_cancelled': {
+        'ja': 'Vanneyでの処理を中止しました。'
+              'ブラウザ側のタブやダウンロードは止めていません。',
+        'en': 'Stopped handling it in Vanney. '
+              'The browser tab and download were not stopped.'},
+    'msg_agent_registered': {'ja': '{name} が登録されました。',
+                             'en': '{name} has been registered.'},
+    'msg_enqueued': {
+        'ja': '送信専用ブラウザからURLを受け取り、未処理へ追加しました。',
+        'en': 'Received a URL from the sender browser '
+              'and added it to unprocessed.'},
+    'msg_ip_is_global': {'ja': '{name} の出口IPはGlobalアドレスです。',
+                         'en': 'The exit IP of {name} is your global address.'},
+    'msg_ip_changed': {'ja': '{name} の出口IPが変わりました。',
+                       'en': 'The exit IP of {name} changed.'},
+    'msg_ip_confirmed': {'ja': '{name} のIPを確認しました。',
+                         'en': 'Checked the IP of {name}.'},
+    'msg_opened_waiting': {'ja': '{name} でURLを開きました。操作待ちです。',
+                           'en': 'Opened the URL in {name}. Waiting for action.'},
+    'msg_open_failed': {'ja': 'URLを開けませんでした: {error}',
+                        'en': 'Could not open the URL: {error}'},
+    'unknown_error': {'ja': '不明なエラー', 'en': 'unknown error'},
+    'msg_screen_changed': {
+        'ja': '{name} の画面が変わりました。「前面」で確認してください。',
+        'en': 'The page in {name} changed. '
+              'Press Front to check it.'},
+    'download_placeholder': {'ja': '(ダウンロード)', 'en': '(download)'},
+    'port_error': {
+        'ja': '通信ポート {port} を開けませんでした。\n'
+              'Vanneyが既に起動していないか確認してください。\n{error}',
+        'en': 'Could not open communication port {port}.\n'
+              'Check whether Vanney is already running.\n{error}'},
+    'per_second': {'ja': '/秒', 'en': '/s'},
+    'finishing': {'ja': '仕上げ中', 'en': 'Finishing'},
+    'remaining_calc': {'ja': '残り 計算中', 'en': 'ETA calculating'},
+    'remaining': {'ja': '残り {t}', 'en': 'ETA {t}'},
+    'finish_none': {'ja': '終了予定 -', 'en': 'Finish -'},
+    'finish': {'ja': '終了予定 {t}', 'en': 'Finish {t}'},
+}
+
+
+def default_language():
+    """初期言語。OSロケールが日本語なら日本語、それ以外は英語。"""
+    override = os.environ.get('VANNEY_LANG', '').strip().lower()
+    if override in ('ja', 'en'):
+        return override
+    try:
+        name = QLocale.system().name()
+    except Exception:
+        name = ''
+    if not name:
+        name = os.environ.get('LANG', '')
+    return 'ja' if name.lower().startswith('ja') else 'en'
+
+
+LANG = default_language()
+
+
+def tr(key, **kwargs):
+    text = STRINGS.get(key, {}).get(LANG) or STRINGS.get(key, {}).get('en') or key
+    return text.format(**kwargs) if kwargs else text
+
+
+def status_label(status):
+    key = 'status_' + str(status or '')
+    return tr(key) if key in STRINGS else str(status or '')
 
 
 def normalize_ip(value):
@@ -176,16 +372,6 @@ def bring_edge_window_to_front(tab_title):
         return False
 
 
-STATUS_LABELS = {
-    'unprocessed': '未処理',
-    'processing': '処理中',
-    'downloading': 'DL中',
-    'completed': '完了',
-    'cancelled': '中止',
-    'failed': '失敗',
-}
-
-
 class Signals(QObject):
     event = Signal(dict)
 
@@ -206,6 +392,7 @@ class Store:
         self.window_count = {}
         self.last_window_seen = {}
         self.next_agent_number = 1
+        self.language = default_language()
         self.dirty = False
         self.load_settings()
 
@@ -226,6 +413,9 @@ class Store:
             agent_id for agent_id in settings.get('blocked_agent_ids') or []
             if isinstance(agent_id, str) and AGENT_ID_RE.match(agent_id)
         }
+        if settings.get('language') in ('ja', 'en'):
+            self.language = settings['language']
+            globals()['LANG'] = self.language
         try:
             self.next_agent_number = max(1, int(settings.get('next_agent_number', 1)))
         except Exception:
@@ -239,6 +429,7 @@ class Store:
                 'jobs': self.jobs,
                 'blocked_agent_ids': sorted(self.blocked_agent_ids),
                 'next_agent_number': self.next_agent_number,
+                'language': self.language,
             }
             self.dirty = False
         try:
@@ -406,7 +597,7 @@ class Handler(BaseHTTPRequestHandler):
             if (len(url) > 8192 or parsed.scheme not in ('http', 'https')
                     or not parsed.netloc):
                 self.send_json(
-                    {'ok': False, 'error': 'http:// または https:// のURLが必要です。'},
+                    {'ok': False, 'error': tr('enqueue_url_error')},
                     400)
                 return
             added, duplicate = store.enqueue_url(url)
@@ -464,7 +655,7 @@ def format_bytes(value):
 def format_speed(bytes_per_second):
     if not bytes_per_second:
         return '-'
-    return format_bytes(bytes_per_second) + '/秒'
+    return format_bytes(bytes_per_second) + tr('per_second')
 
 
 def download_remaining_seconds(item):
@@ -485,22 +676,22 @@ def format_remaining(item):
             total = item.get('total_bytes') or 0
             received = item.get('bytes_received') or 0
             if total and received >= total:
-                return '仕上げ中'
-            return '残り 計算中'
+                return tr('finishing')
+            return tr('remaining_calc')
         return '-'
     hours, remainder = divmod(seconds, 3600)
     minutes, secs = divmod(remainder, 60)
     if hours:
-        return f'残り {hours}:{minutes:02d}:{secs:02d}'
-    return f'残り {minutes:02d}:{secs:02d}'
+        return tr('remaining', t=f'{hours}:{minutes:02d}:{secs:02d}')
+    return tr('remaining', t=f'{minutes:02d}:{secs:02d}')
 
 
 def format_finish(item):
     seconds = download_remaining_seconds(item)
     if seconds is None:
-        return '終了予定 -'
+        return tr('finish_none')
     finish = time.strftime('%H:%M:%S', time.localtime(time.time() + seconds))
-    return f'終了予定 {finish}'
+    return tr('finish', t=finish)
 
 
 def format_clock(timestamp):
@@ -541,6 +732,8 @@ QPushButton#process { background:#0F766E; border-color:#14B8A6; }
 QPushButton#hold { background:#92400E; border-color:#D97706; }
 QPushButton#cancel { background:#7F1D2D; border-color:#E11D48; }
 QPushButton#delete { background:#334155; }
+QPushButton#lang { padding:3px 10px; color:#94A3B8; }
+QPushButton#lang:checked { background:#2563EB; border-color:#3B82F6; color:#F8FAFC; font-weight:bold; }
 QTableWidget { background:#111C2E; alternate-background-color:#162033; border:1px solid #334155; gridline-color:#263449; }
 QHeaderView::section { background:#1E293B; color:#CBD5E1; border:0; border-bottom:1px solid #334155; padding:6px; font-weight:bold; }
 QProgressBar { background:#0B1220; border:1px solid #334155; border-radius:4px; }
@@ -634,18 +827,30 @@ class Window(QWidget):
         head = QLabel('Vanney')
         head.setObjectName('title')
         head_row.addWidget(head)
-        self.global_ip_label = QLabel('Global IP: 確認中…')
+        self.global_ip_state = 'checking'
+        self.global_ip_label = QLabel(tr('global_ip_checking'))
         self.global_ip_label.setStyleSheet('font-size:13px;color:#CBD5E1;')
         head_row.addWidget(self.global_ip_label)
         head_row.addStretch()
-        subtitle = QLabel('Agentを入れたEdgeプロファイルだけを管理')
-        subtitle.setObjectName('subtitle')
-        head_row.addWidget(subtitle)
+        self.subtitle_label = QLabel(tr('subtitle'))
+        self.subtitle_label.setObjectName('subtitle')
+        head_row.addWidget(self.subtitle_label)
+        self.lang_buttons = {}
+        for lang, label in (('ja', 'JA'), ('en', 'EN')):
+            button = QPushButton(label)
+            button.setObjectName('lang')
+            button.setCheckable(True)
+            button.setChecked(LANG == lang)
+            button.setToolTip('日本語' if lang == 'ja' else 'English')
+            button.clicked.connect(
+                lambda _=False, code=lang: self.set_language(code))
+            self.lang_buttons[lang] = button
+            head_row.addWidget(button)
         layout.addLayout(head_row)
 
-        browser_heading = QLabel('登録ブラウザ')
-        browser_heading.setObjectName('section')
-        layout.addWidget(browser_heading)
+        self.browser_heading = QLabel(tr('registered_browsers'))
+        self.browser_heading.setObjectName('section')
+        layout.addWidget(self.browser_heading)
         self.browser_frame = QFrame()
         self.browser_frame.setObjectName('panel')
         self.browser_layout = QVBoxLayout(self.browser_frame)
@@ -655,28 +860,27 @@ class Window(QWidget):
 
         input_row = QHBoxLayout()
         self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText('URLを貼り付けてEnter、または「追加」')
+        self.url_input.setPlaceholderText(tr('url_placeholder'))
         self.url_input.setFixedHeight(40)
         self.url_input.setStyleSheet('font-size:14px;padding:8px 10px;')
         self.url_input.returnPressed.connect(self.add_urls)
-        add_button = QPushButton('追加')
-        add_button.setObjectName('add')
-        add_button.setFixedSize(118, 40)
-        add_button.clicked.connect(self.add_urls)
-        clear_button = QPushButton('完了などを消す')
-        clear_button.setFixedHeight(40)
-        clear_button.clicked.connect(self.clear_finished_jobs)
+        self.add_button = QPushButton(tr('add'))
+        self.add_button.setObjectName('add')
+        self.add_button.setFixedSize(118, 40)
+        self.add_button.clicked.connect(self.add_urls)
+        self.clear_button = QPushButton(tr('clear_finished'))
+        self.clear_button.setFixedHeight(40)
+        self.clear_button.clicked.connect(self.clear_finished_jobs)
         input_row.addWidget(self.url_input, 1)
-        input_row.addWidget(add_button)
-        input_row.addWidget(clear_button)
+        input_row.addWidget(self.add_button)
+        input_row.addWidget(self.clear_button)
         layout.addLayout(input_row)
 
         self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(
-            ['URL', '状態', 'ブラウザ', '進捗', '速度・終了', '操作'])
+        self.table.setHorizontalHeaderLabels(self.table_headers())
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        for column, width in ((1, 78), (2, 150), (3, 235), (4, 185), (5, 205)):
+        for column, width in self.table_widths():
             header.setSectionResizeMode(column, QHeaderView.Fixed)
             self.table.setColumnWidth(column, width)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -684,10 +888,7 @@ class Window(QWidget):
         self.table.verticalHeader().setVisible(False)
         layout.addWidget(self.table, 1)
 
-        self.message = QLabel(
-            '未処理のURLごとにブラウザを選んで「処理」を押してください。'
-            'ページ操作は人手で進めます。保留は未処理へ戻し、'
-            '中止はVanneyでの処理をやめます。')
+        self.message = QLabel(tr('guidance'))
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
 
@@ -704,6 +905,55 @@ class Window(QWidget):
         if unmapped:
             self.profile_prompt_queue.extend(unmapped)
             QTimer.singleShot(300, self.prompt_next_profile)
+
+    # ---------- 言語 ----------
+
+    @staticmethod
+    def table_headers():
+        return ['URL', tr('col_status'), tr('col_browser'),
+                tr('col_progress'), tr('col_speed_eta'), tr('col_actions')]
+
+    @staticmethod
+    def table_widths():
+        if LANG == 'en':
+            return ((1, 104), (2, 164), (3, 235), (4, 205), (5, 262))
+        return ((1, 78), (2, 150), (3, 235), (4, 185), (5, 205))
+
+    def render_global_ip(self):
+        if self.global_ip_state == 'checking':
+            self.global_ip_label.setText(tr('global_ip_checking'))
+        elif self.global_ip_state == 'failed':
+            self.global_ip_label.setText(tr('global_ip_failed'))
+        else:
+            ips = self.global_ip_state
+            v4 = next((ip for ip in ips if ':' not in ip),
+                      tr('ip_fetch_failed'))
+            v6 = next((ip for ip in ips if ':' in ip),
+                      tr('ip_fetch_failed'))
+            self.global_ip_label.setText(f'Global IP: {v4} / {v6}')
+            self.global_ip_label.setToolTip(' / '.join(ips))
+
+    def set_language(self, lang):
+        if lang not in ('ja', 'en'):
+            return
+        globals()['LANG'] = lang
+        store.language = lang
+        store.dirty = True
+        store.save_settings()
+        for code, button in self.lang_buttons.items():
+            button.setChecked(code == lang)
+        self.subtitle_label.setText(tr('subtitle'))
+        self.browser_heading.setText(tr('registered_browsers'))
+        self.url_input.setPlaceholderText(tr('url_placeholder'))
+        self.add_button.setText(tr('add'))
+        self.clear_button.setText(tr('clear_finished'))
+        self.table.setHorizontalHeaderLabels(self.table_headers())
+        for column, width in self.table_widths():
+            self.table.setColumnWidth(column, width)
+        self.render_global_ip()
+        self.message.setText(tr('guidance'))
+        self.refresh_browsers(force=True)
+        self.refresh_jobs(force=True)
 
     # ---------- 基本データ ----------
 
@@ -751,7 +1001,7 @@ class Window(QWidget):
             return agent['profile_name']
         name = agent.get('name') or ''
         match = re.search(r'(\d+)\s*$', name)
-        return f"仮{match.group(1)}" if match else (name or '仮')
+        return f"{tr('temp')}{match.group(1)}" if match else (name or tr('temp').strip())
 
     def jobs_for_agent(self, agent_id, statuses=None):
         return [job for job in store.jobs
@@ -760,15 +1010,15 @@ class Window(QWidget):
 
     def agent_state(self, agent_id):
         if not store.is_connected(agent_id):
-            return '未接続'
+            return 'offline'
         if self.jobs_for_agent(agent_id, {'downloading'}):
-            return 'DL中'
+            return 'downloading'
         if self.jobs_for_agent(agent_id, {'processing'}):
-            return '処理中'
-        return '空き'
+            return 'processing'
+        return 'idle'
 
     def agent_is_idle(self, agent_id):
-        return self.agent_state(agent_id) == '空き'
+        return self.agent_state(agent_id) == 'idle'
 
     def find_job(self, job_id):
         for job in store.jobs:
@@ -807,9 +1057,7 @@ class Window(QWidget):
                     widget.deleteLater()
             self.browser_widgets = {}
             if not agents:
-                label = QLabel(
-                    'まだ登録されたブラウザがありません。Edgeのプロファイルへ'
-                    ' agent フォルダの Vanney Agent を入れてください。')
+                label = QLabel(tr('no_browsers'))
                 label.setWordWrap(True)
                 self.browser_layout.addWidget(label)
             for index, agent in enumerate(agents):
@@ -832,30 +1080,36 @@ class Window(QWidget):
         state = QLabel()
         state.setObjectName('statePill')
         state.setAlignment(Qt.AlignCenter)
-        state.setMinimumWidth(58)
+        state.setMinimumWidth(86 if LANG == 'en' else 58)
         address = QLabel()
         address.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        front = QPushButton('前面')
+        front = QPushButton(tr('front'))
         front.setObjectName('front')
-        front.setToolTip('このブラウザを前面に出す')
+        front.setToolTip(tr('front_tip'))
         front.clicked.connect(lambda _=False, aid=agent_id: self.focus_agent(aid))
         ip_button = QPushButton('IP')
         ip_button.setObjectName('ip')
-        ip_button.setToolTip('出口IPと国を再確認する')
+        ip_button.setToolTip(tr('ip_tip'))
         ip_button.clicked.connect(lambda _=False, aid=agent_id: self.refresh_ip(aid))
-        mapping = QPushButton('対応付け')
+        mapping = QPushButton(tr('mapping'))
         mapping.setObjectName('mapping')
-        mapping.setToolTip('Edgeのプロファイルを選んで対応付ける')
+        mapping.setToolTip(tr('mapping_tip'))
         mapping.clicked.connect(
             lambda _=False, aid=agent_id: self.choose_profile(aid))
-        unregister = QPushButton('解除')
+        unregister = QPushButton(tr('unregister'))
         unregister.setObjectName('unregister')
-        unregister.setToolTip('Vanneyへの登録を解除する')
+        unregister.setToolTip(tr('unregister_tip'))
         unregister.clicked.connect(
             lambda _=False, aid=agent_id: self.unregister_agent(aid))
-        for button in (front, ip_button, unregister):
-            button.setFixedWidth(54)
-        mapping.setFixedWidth(72)
+        if LANG == 'en':
+            front.setFixedWidth(58)
+            ip_button.setFixedWidth(44)
+            mapping.setFixedWidth(56)
+            unregister.setFixedWidth(72)
+        else:
+            for button in (front, ip_button, unregister):
+                button.setFixedWidth(54)
+            mapping.setFixedWidth(72)
         for widget in (dot, name, state, address, front, ip_button, mapping, unregister):
             row.addWidget(widget)
         return {'frame': frame, 'dot': dot, 'name': name, 'state': state,
@@ -864,42 +1118,42 @@ class Window(QWidget):
 
     def ip_alert_tooltip(self, level, job_status=''):
         if level == 'red':
-            return ('ダウンロードが止まりました／失敗しました。\n'
-                    '「保留」で未処理へ戻すと、別のブラウザでリトライできます。')
-        return 'Globalアドレスです。'
+            return tr('alert_red')
+        return tr('alert_yellow')
 
     def update_browser_widget(self, agent):
         widgets = self.browser_widgets.get(agent['id'])
         if not widgets:
             return
         state = self.agent_state(agent['id'])
-        colors = {'空き': '#94A3B8', '処理中': '#38BDF8',
-                  'DL中': '#22C55E', '未接続': '#475569'}
+        colors = {'idle': '#94A3B8', 'processing': '#38BDF8',
+                  'downloading': '#22C55E', 'offline': '#475569'}
         alert = self.agent_alert(agent)
         if alert:
             dot_color = {'yellow': '#FACC15', 'red': '#EF4444'}[alert]
-        elif agent.get('ip') and state != '未接続':
+        elif agent.get('ip') and state != 'offline':
             dot_color = '#22C55E'
         else:
             dot_color = colors.get(state, '#64748B')
         widgets['dot'].setStyleSheet(f'color:{dot_color};font-size:16px;')
         widgets['dot'].setToolTip(
-            self.ip_alert_tooltip(alert) if alert else state)
+            self.ip_alert_tooltip(alert) if alert
+            else tr('state_' + state))
         widgets['name'].setText(
             self.agent_display_name(agent))
         widgets['name'].setToolTip(
-            'Edgeのプロファイル名' if agent.get('profile_dir')
-            else '対応付け前は仮名です。Edgeプロファイル名ではありません。')
+            tr('profile_name_tip') if agent.get('profile_dir')
+            else tr('temp_name_tip'))
         widgets['mapping'].setVisible(not agent.get('profile_dir'))
-        widgets['state'].setText(state)
+        widgets['state'].setText(tr('state_' + state))
         if agent.get('ip'):
             address = agent['ip']
             if agent.get('country'):
                 address += f" · {agent['country']}"
         elif agent.get('ip_error'):
-            address = 'IP確認失敗'
+            address = tr('ip_check_failed')
         else:
-            address = 'IP未確認'
+            address = tr('ip_unchecked')
         widgets['address'].setText(address)
         widgets['address'].setToolTip(address)
         connected = store.is_connected(agent['id'])
@@ -910,7 +1164,7 @@ class Window(QWidget):
         if store.is_connected(agent_id):
             allow_foreground()
             store.send_command(agent_id, {'type': 'focus'})
-            self.message.setText(f'{self.agent_name(agent_id)} を前面に出しました。')
+            self.message.setText(tr('msg_fronted', name=self.agent_name(agent_id)))
 
     def refresh_ip(self, agent_id):
         if store.is_connected(agent_id):
@@ -919,7 +1173,7 @@ class Window(QWidget):
                 if agent:
                     agent['ip_ack_pending'] = True
             store.send_command(agent_id, {'type': 'report_ip'})
-            self.message.setText(f'{self.agent_name(agent_id)} の出口IPを確認しています。')
+            self.message.setText(tr('msg_ip_checking', name=self.agent_name(agent_id)))
 
     def refresh_profile_names(self):
         profiles = {profile['dir']: profile['name']
@@ -976,10 +1230,7 @@ class Window(QWidget):
         profiles = [profile for profile in read_edge_profiles()
                     if profile['dir'] not in mapped_dirs]
         if not profiles:
-            QMessageBox.warning(
-                self, 'Vanney',
-                'Edgeのプロファイル一覧を読めませんでした。'
-                'Edgeを一度起動してから、もう一度お試しください。')
+            QMessageBox.warning(self, 'Vanney', tr('profile_list_error'))
             return False
         name_counts = {}
         for profile in profiles:
@@ -995,9 +1246,7 @@ class Window(QWidget):
                 current_index = index
                 break
         label, ok = QInputDialog.getItem(
-            self, 'Vanney',
-            f'{temporary_name} は、どのEdgeプロファイルですか？\n'
-            '一覧は、このPCのEdgeに作られているプロファイル名です。',
+            self, 'Vanney', tr('choose_profile_q', name=temporary_name),
             labels, current_index, False)
         if not ok:
             return False
@@ -1013,16 +1262,13 @@ class Window(QWidget):
         store.save_settings()
         self.refresh_browsers(force=True)
         self.refresh_jobs(force=True)
-        self.message.setText(f"{profile['name']} として登録しました。")
+        self.message.setText(tr('msg_registered_as', name=profile['name']))
         return True
 
     def unregister_agent(self, agent_id):
         name = self.agent_name(agent_id)
         answer = QMessageBox.question(
-            self, 'Vanney',
-            f'{name} の登録を解除しますか？\n'
-            '処理中・DL中のURLは未処理へ戻ります。'
-            '再登録するには、Agentのポップアップから登録し直してください。')
+            self, 'Vanney', tr('unregister_confirm', name=name))
         if answer != QMessageBox.Yes:
             return
         for job in self.jobs_for_agent(agent_id, {'processing', 'downloading'}):
@@ -1045,7 +1291,7 @@ class Window(QWidget):
         if unmapped:
             self.profile_prompt_queue.extend(unmapped)
             QTimer.singleShot(300, self.prompt_next_profile)
-        self.message.setText(f'{name} の登録を解除しました。')
+        self.message.setText(tr('msg_unregistered', name=name))
 
 
     # ---------- URL仕事 ----------
@@ -1059,9 +1305,7 @@ class Window(QWidget):
         for url in urls:
             parsed = urlparse(url)
             if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-                QMessageBox.warning(
-                    self, 'Vanney',
-                    'http:// または https:// で始まるURLを入れてください。')
+                QMessageBox.warning(self, 'Vanney', tr('url_scheme_error'))
                 return
             store.jobs.append({
                 'id': uuid.uuid4().hex,
@@ -1082,7 +1326,7 @@ class Window(QWidget):
         store.dirty = True
         store.save_settings()
         self.refresh_jobs(force=True)
-        self.message.setText(f'URLを{added}件追加しました。')
+        self.message.setText(tr('msg_urls_added', n=added))
 
     def clear_finished_jobs(self):
         before = len(store.jobs)
@@ -1110,6 +1354,14 @@ class Window(QWidget):
             return
         self.job_signature = signature
         self.row_widgets = {}
+        # 列幅が変わる言語切替時に旧セルが残像にならないよう、先に破棄する。
+        for row in range(self.table.rowCount()):
+            for column in range(self.table.columnCount()):
+                old_widget = self.table.cellWidget(row, column)
+                if old_widget is not None:
+                    self.table.removeCellWidget(row, column)
+                    old_widget.hide()
+                    old_widget.deleteLater()
         self.table.setRowCount(len(store.jobs))
         for row, job in enumerate(store.jobs):
             self.table.setRowHeight(row, 46)
@@ -1135,14 +1387,14 @@ class Window(QWidget):
             status_layout.setSpacing(3)
             alert_dot = QLabel('●')
             alert_dot.setStyleSheet('color:transparent;font-size:15px;')
-            status_label = QLabel(STATUS_LABELS.get(job.get('status'), job.get('status', '')))
-            status_label.setAlignment(Qt.AlignCenter)
+            status_widget = QLabel(status_label(job.get('status')))
+            status_widget.setAlignment(Qt.AlignCenter)
             status_layout.addStretch()
             status_layout.addWidget(alert_dot)
-            status_layout.addWidget(status_label)
+            status_layout.addWidget(status_widget)
             status_layout.addStretch()
             self.table.setCellWidget(row, 1, status_frame)
-            widgets['status'] = status_label
+            widgets['status'] = status_widget
             widgets['alert_dot'] = alert_dot
 
             if job.get('status') == 'unprocessed':
@@ -1195,12 +1447,13 @@ class Window(QWidget):
             action_layout.setContentsMargins(2, 4, 2, 4)
             action_layout.setSpacing(4)
             widgets['buttons'] = {}
-            for key, label, handler in (
-                    ('process', '処理', self.process_job),
-                    ('front', '前面', self.front_job),
-                    ('hold', '保留', self.hold_job),
-                    ('cancel', '中止', self.cancel_job),
-                    ('delete', '削除', self.delete_job)):
+            for key, handler in (
+                    ('process', self.process_job),
+                    ('front', self.front_job),
+                    ('hold', self.hold_job),
+                    ('cancel', self.cancel_job),
+                    ('delete', self.delete_job)):
+                label = tr(key)
                 button = QPushButton(label)
                 button.setObjectName(key)
                 button.clicked.connect(
@@ -1216,7 +1469,7 @@ class Window(QWidget):
         with store.lock:
             agents = list(store.agents.values())
         return [agent for agent in agents
-                if self.agent_state(agent['id']) == '空き']
+                if self.agent_state(agent['id']) == 'idle']
 
     def rebuild_idle_combo(self, combo, job_id):
         job = self.find_job(job_id)
@@ -1228,7 +1481,7 @@ class Window(QWidget):
                 job['preferred_agent_id'] = ''
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem('空きあり' if idle else '空きなし', '')
+        combo.addItem(tr('idle_available') if idle else tr('idle_none'), '')
         for agent in idle:
             combo.addItem(self.agent_display_name(agent), agent['id'])
         index = combo.findData(preferred) if preferred else 0
@@ -1251,7 +1504,7 @@ class Window(QWidget):
             if not widgets:
                 continue
             status = job.get('status')
-            widgets['status'].setText(STATUS_LABELS.get(status, status or ''))
+            widgets['status'].setText(status_label(status))
             alert = job.get('ip_alert') if job.get('ip_alert') == 'red' else ''
             if not alert and status in ('processing', 'downloading', 'completed'):
                 with store.lock:
@@ -1293,11 +1546,11 @@ class Window(QWidget):
                 else:
                     bar.setRange(0, 10000)
                     bar.setValue(10000 if status == 'completed' else 0)
-                widgets['progress'].setText(f'{format_bytes(received)} / 不明')
+                widgets['progress'].setText(f"{format_bytes(received)} / {tr('unknown_size')}")
             elif status == 'processing':
                 bar.setRange(0, 10000)
                 bar.setValue(0)
-                widgets['progress'].setText('ページ操作待ち')
+                widgets['progress'].setText(tr('waiting_page'))
             else:
                 bar.setRange(0, 10000)
                 bar.setValue(0)
@@ -1309,13 +1562,13 @@ class Window(QWidget):
                 widgets['rate_bottom'].setText(format_finish(item))
             elif status == 'completed':
                 finished = job.get('finished_at') or (item or {}).get('completed_at')
-                widgets['rate_top'].setText('完了')
+                widgets['rate_top'].setText(status_label('completed'))
                 widgets['rate_bottom'].setText(format_clock(finished))
             elif status == 'failed':
-                widgets['rate_top'].setText('失敗')
+                widgets['rate_top'].setText(status_label('failed'))
                 widgets['rate_bottom'].setText((item or {}).get('error') or '-')
             elif status == 'cancelled':
-                widgets['rate_top'].setText('中止')
+                widgets['rate_top'].setText(status_label('cancelled'))
                 widgets['rate_bottom'].setText(format_clock(job.get('finished_at')))
             else:
                 widgets['rate_top'].setText('-')
@@ -1331,7 +1584,7 @@ class Window(QWidget):
             buttons['process'].setVisible(status == 'unprocessed')
             buttons['process'].setEnabled(can_process)
             buttons['process'].setToolTip(
-                '' if can_process else '空きのプロファイルを選んでください。')
+                '' if can_process else tr('choose_idle_tip'))
             attention = bool(job.get('attention')) and status == 'processing'
             if attention and self.tick_count % 2 == 0:
                 buttons['front'].setStyleSheet(
@@ -1339,8 +1592,7 @@ class Window(QWidget):
             else:
                 buttons['front'].setStyleSheet('')
             buttons['front'].setToolTip(
-                '画面が変わりました。前面に出して確認してください。'
-                if attention else '')
+                tr('attention_tip') if attention else '')
             buttons['front'].setVisible(status in ('processing', 'downloading'))
             buttons['front'].setEnabled(store.is_connected(job.get('agent_id', '')))
             buttons['hold'].setVisible(status in ('processing', 'cancelled', 'failed'))
@@ -1354,7 +1606,7 @@ class Window(QWidget):
             return
         agent_id = job.get('preferred_agent_id') or ''
         if not agent_id or not self.agent_is_idle(agent_id):
-            self.message.setText('空きのブラウザを選んでください。')
+            self.message.setText(tr('msg_choose_idle_browser'))
             self.refresh_jobs(force=True)
             return
         job['status'] = 'processing'
@@ -1373,7 +1625,7 @@ class Window(QWidget):
         self.refresh_browsers()
         self.refresh_jobs(force=True)
         self.message.setText(
-            f"{self.agent_name(agent_id)} でURLを開いています。ページ操作を進めてください。")
+            tr('msg_opening_url', name=self.agent_name(agent_id)))
 
     def front_job(self, job_id):
         job = self.find_job(job_id)
@@ -1384,10 +1636,10 @@ class Window(QWidget):
             return
         if job.get('status') == 'downloading':
             command = {'type': 'focus_downloads'}
-            text = 'ダウンロードタブを表示しました。'
+            text = tr('msg_downloads_tab')
         else:
             command = {'type': 'focus_url', 'job_id': job_id, 'url': job['url']}
-            text = 'URLのタブを表示しました。'
+            text = tr('msg_url_tab')
         allow_foreground()
         store.send_command(job['agent_id'], command)
         self.message.setText(text)
@@ -1419,8 +1671,7 @@ class Window(QWidget):
         store.save_settings()
         self.refresh_browsers()
         self.refresh_jobs(force=True)
-        self.message.setText(
-            'URLを未処理へ戻しました。別のブラウザでリトライできます。')
+        self.message.setText(tr('msg_held'))
 
     def cancel_job(self, job_id):
         job = self.find_job(job_id)
@@ -1432,8 +1683,7 @@ class Window(QWidget):
         store.save_settings()
         self.refresh_browsers()
         self.refresh_jobs(force=True)
-        self.message.setText(
-            'Vanneyでの処理を中止しました。ブラウザ側のタブやダウンロードは止めていません。')
+        self.message.setText(tr('msg_cancelled'))
 
     def delete_job(self, job_id):
         store.jobs = [job for job in store.jobs if job.get('id') != job_id]
@@ -1452,7 +1702,7 @@ class Window(QWidget):
             self.refresh_browsers(force=True)
             self.refresh_jobs(force=True)
             self.message.setText(
-                f'{self.agent_name(agent_id)} が登録されました。')
+                tr('msg_agent_registered', name=self.agent_name(agent_id)))
             if agent_id not in self.profile_prompt_queue:
                 self.profile_prompt_queue.append(agent_id)
             QTimer.singleShot(100, self.prompt_next_profile)
@@ -1463,19 +1713,16 @@ class Window(QWidget):
             return
         if event_type == 'enqueued':
             self.refresh_jobs(force=True)
-            self.message.setText('送信専用ブラウザからURLを受け取り、未処理へ追加しました。')
+            self.message.setText(tr('msg_enqueued'))
             return
         if event_type == 'global_ip':
             ips = [normalize_ip(ip) for ip in data.get('ips') or [] if ip]
             if ips:
                 self.global_ips = set(ips)
-                v4 = next((ip for ip in ips if ':' not in ip), '取得失敗')
-                v6 = next((ip for ip in ips if ':' in ip), '取得失敗')
-                self.global_ip_label.setText(
-                    f'Global IP: {v4} / {v6}')
-                self.global_ip_label.setToolTip(' / '.join(ips))
+                self.global_ip_state = ips
             else:
-                self.global_ip_label.setText('Global IP: 確認失敗')
+                self.global_ip_state = 'failed'
+            self.render_global_ip()
             self.refresh_browsers()
             self.refresh_jobs(force=True)
             return
@@ -1507,15 +1754,15 @@ class Window(QWidget):
                 with store.lock:
                     current_ip = (store.agents.get(agent_id) or {}).get('ip', '')
                 if self.is_global_ip(current_ip):
-                    self.message.setText(
-                        f'{self.agent_name(agent_id)} の出口IPはGlobalアドレスです。')
+                    self.message.setText(tr(
+                        'msg_ip_is_global', name=self.agent_name(agent_id)))
                 else:
-                    self.message.setText(
-                        f'{self.agent_name(agent_id)} の出口IPが変わりました。')
+                    self.message.setText(tr(
+                        'msg_ip_changed', name=self.agent_name(agent_id)))
                 self.refresh_jobs(force=True)
             elif acknowledged:
-                self.message.setText(
-                    f'{self.agent_name(agent_id)} のIPを確認しました。')
+                self.message.setText(tr(
+                    'msg_ip_confirmed', name=self.agent_name(agent_id)))
                 self.refresh_jobs(force=True)
             self.refresh_browsers()
             return
@@ -1528,8 +1775,8 @@ class Window(QWidget):
         if event_type == 'opened':
             job = self.find_job(data.get('job_id', ''))
             if job and job.get('status') == 'processing':
-                self.message.setText(
-                    f"{self.agent_name(agent_id)} でURLを開きました。操作待ちです。")
+                self.message.setText(tr(
+                    'msg_opened_waiting', name=self.agent_name(agent_id)))
             return
         if event_type == 'open_failed':
             job = self.find_job(data.get('job_id', ''))
@@ -1541,8 +1788,9 @@ class Window(QWidget):
                 store.save_settings()
                 self.refresh_browsers()
                 self.refresh_jobs(force=True)
-                self.message.setText(
-                    f"URLを開けませんでした: {data.get('error', '不明なエラー')}")
+                self.message.setText(tr(
+                    'msg_open_failed',
+                    error=data.get('error') or tr('unknown_error')))
             return
         if event_type == 'url_changed':
             job = self.find_job(data.get('job_id', ''))
@@ -1552,9 +1800,8 @@ class Window(QWidget):
                 job['current_url'] = new_url
                 job['attention'] = True
                 store.dirty = True
-                self.message.setText(
-                    f"{self.agent_name(agent_id)} の画面が変わりました。"
-                    '「前面」で確認してください。')
+                self.message.setText(tr(
+                    'msg_screen_changed', name=self.agent_name(agent_id)))
                 self.refresh_jobs()
             return
         if event_type == 'download':
@@ -1640,7 +1887,7 @@ class Window(QWidget):
             # Vanneyから渡していないダウンロードも、URL仕事として表示する。
             job = {
                 'id': uuid.uuid4().hex,
-                'url': item['url'] or item['filename'] or '(ダウンロード)',
+                'url': item['url'] or item['filename'] or tr('download_placeholder'),
                 'status': 'downloading',
                 'agent_id': agent_id,
                 'preferred_agent_id': '',
@@ -1739,9 +1986,7 @@ if __name__ == '__main__':
         server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     except OSError as error:
         QMessageBox.critical(
-            window, 'Vanney',
-            f'通信ポート {PORT} を開けませんでした。\n'
-            f'Vanneyが既に起動していないか確認してください。\n{error}')
+            window, 'Vanney', tr('port_error', port=PORT, error=error))
         sys.exit(1)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     window.show()
