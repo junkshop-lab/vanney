@@ -108,7 +108,8 @@ Usage
   For this, the Agent reads the list and icons of the other
   extensions enabled in the same profile. Vanney never
   operates other extensions (it does not enable, disable,
-  or remove them). The Sender is unchanged.
+  or remove them). A hidden offscreen page is used only to
+  convert the icons to images. The Sender is unchanged.
 
 Upgrading from v1.5.0
 - Overwrite Vanney.py and the contents of the agent and sender
@@ -238,7 +239,8 @@ URL送信専用プロファイル（任意）
   （v1.7.0）。このためAgentは、同じプロファイルで有効な
   他の拡張機能の一覧とアイコンを読み取ります。Vanneyが
   他の拡張機能を操作（有効化・無効化・削除）することは
-  ありません。Senderは変更ありません。
+  ありません。アイコンを画像へ変換するためだけに、非表示
+  ページ（offscreen）を使います。Senderは変更ありません。
 
 v1.5.0から入れ替える場合
 - Vanney.py と agent / sender フォルダの中身を上書きし、各

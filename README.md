@@ -59,7 +59,7 @@ There are two extensions: Vanney Agent in the `agent` folder for processing, and
 
 Vanney Agent is an unpacked extension loaded through Edge's developer mode. It has not gone through Microsoft Edge Add-ons review, signing, or automatic updates.
 
-Vanney Agent's permissions are limited to tabs, downloads, storage, alarms, reading the list and icons of the other extensions enabled in the same profile, and communication with IP-check sites and with Vanney itself on `127.0.0.1`. The extension list is read only to show the icons next to the profile name; Vanney never operates other extensions (it does not enable, disable, or remove them). It has no permission to read page contents. It does, however, handle tab URLs, download destinations and file names. Vanney Sender's permissions are only the current tab, the right-click menu, and communication with Vanney on `127.0.0.1`.
+Vanney Agent's permissions are limited to tabs, downloads, storage, alarms, reading the list and icons of the other extensions enabled in the same profile, a hidden offscreen page used only to convert those icons to images, and communication with IP-check sites and with Vanney itself on `127.0.0.1`. The extension list is read only to show the icons next to the profile name; Vanney never operates other extensions (it does not enable, disable, or remove them). It has no permission to read page contents. It does, however, handle tab URLs, download destinations and file names. Vanney Sender's permissions are only the current tab, the right-click menu, and communication with Vanney on `127.0.0.1`.
 
 Use it only if you understand what installing an extension in developer mode means and what the risks are, and after checking the source. Do not use copies whose origin you do not know.
 
@@ -167,7 +167,7 @@ URL探し用のEdgeプロファイルを用意し、そこへ `sender` フォル
 
 Vanney Agentは、Edgeの開発者モードで読み込む未パッケージ拡張機能です。Microsoft Edge Add-onsの審査、署名、自動更新は通っていません。
 
-Vanney Agentの権限は、タブ、ダウンロード、保存領域、アラーム、同じプロファイルで有効な他の拡張機能の一覧とアイコンの読み取りと、IP確認サイトおよび `127.0.0.1` 上のVanney本体への通信に限っています。拡張機能の一覧は、プロファイル名の横にアイコンを表示するためだけに読み取ります。Vanneyが他の拡張機能を操作（有効化・無効化・削除）することはありません。ページの中身を読む権限はありません。ただし、タブのURL、ダウンロード先、ファイル名は扱います。Vanney Senderの権限は、現在のタブと右クリックメニュー、`127.0.0.1` 上のVanney本体への通信だけです。
+Vanney Agentの権限は、タブ、ダウンロード、保存領域、アラーム、同じプロファイルで有効な他の拡張機能の一覧とアイコンの読み取り、そのアイコンを画像へ変換するためだけの非表示ページ（offscreen）と、IP確認サイトおよび `127.0.0.1` 上のVanney本体への通信に限っています。拡張機能の一覧は、プロファイル名の横にアイコンを表示するためだけに読み取ります。Vanneyが他の拡張機能を操作（有効化・無効化・削除）することはありません。ページの中身を読む権限はありません。ただし、タブのURL、ダウンロード先、ファイル名は扱います。Vanney Senderの権限は、現在のタブと右クリックメニュー、`127.0.0.1` 上のVanney本体への通信だけです。
 
 開発者モードで拡張機能を入れる意味とリスクを理解し、ソースを確認したうえで使ってください。入手先が分からないコピーは使わないでください。
 

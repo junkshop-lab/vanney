@@ -59,28 +59,63 @@ async function post(data) {
 
 // 同じプロファイルで有効な他の拡張機能の一覧とアイコンを本体へ送る。
 // 読み取りのみで、他の拡張機能を操作することは一切しない。
-async function fetchIconBase64(icons) {
+// アイコンURLは edge://extension-icon/... 形式でService Workerの
+// fetchでは読めないため、offscreen documentで画像として読み込み、
+// dataURL化してもらう。失敗したものは名前のみ送り、本体側で
+// 頭文字表示に落ちる。
+function pickIconUrl(icons) {
   if (!Array.isArray(icons) || !icons.length) return '';
   const sorted = [...icons].filter(icon => icon && icon.url)
     .sort((a, b) => Math.abs((a.size || 0) - 32) - Math.abs((b.size || 0) - 32));
-  if (!sorted.length) return '';
+  return sorted.length ? String(sorted[0].url) : '';
+}
+
+async function loadIconsViaOffscreen(urls) {
+  const empty = urls.map(() => '');
+  if (!urls.some(url => url) || !chrome.offscreen) return empty;
+  let created = false;
   try {
-    const response = await fetch(sorted[0].url);
-    if (!response.ok) return '';
-    const buffer = await response.arrayBuffer();
-    if (!buffer.byteLength || buffer.byteLength > 65536) return '';
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    const existing = await chrome.offscreen.hasDocument().catch(() => false);
+    if (!existing) {
+      await chrome.offscreen.createDocument({
+        url: 'offscreen.html',
+        reasons: ['BLOBS'],
+        justification:
+          'Convert other extensions\' icons to images for display in Vanney.',
+      });
+      created = true;
     }
-    return btoa(binary);
+    const response = await chrome.runtime.sendMessage(
+      {type: 'vanney_load_icons', urls});
+    const icons = response && Array.isArray(response.icons)
+      ? response.icons : [];
+    return urls.map((_, index) => {
+      const dataUrl = icons[index];
+      if (typeof dataUrl !== 'string') return '';
+      const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+      return base64.length <= 100000 ? base64 : '';
+    });
   } catch (_) {
-    return '';
+    return empty;
+  } finally {
+    if (created) {
+      try {
+        await chrome.offscreen.closeDocument();
+      } catch (_) {}
+    }
   }
 }
 
-async function reportExtensions(force = false) {
+let extensionsReportQueue = Promise.resolve();
+
+function reportExtensions(force = false) {
+  extensionsReportQueue = extensionsReportQueue
+    .then(() => reportExtensionsOnce(force))
+    .catch(() => {});
+  return extensionsReportQueue;
+}
+
+async function reportExtensionsOnce(force = false) {
   if (!enabled || BROWSER !== 'edge' || !chrome.management) return;
   try {
     await loadIdentity();
@@ -91,13 +126,12 @@ async function reportExtensions(force = false) {
       item.id !== chrome.runtime.id &&
       item.name !== 'Vanney Agent' && item.name !== 'Vanney Sender'
     ).slice(0, 10);
-    const extensions = [];
-    for (const item of targets) {
-      extensions.push({
-        name: String(item.name || ''),
-        icon: await fetchIconBase64(item.icons),
-      });
-    }
+    const iconData = await loadIconsViaOffscreen(
+      targets.map(item => pickIconUrl(item.icons)));
+    const extensions = targets.map((item, index) => ({
+      name: String(item.name || ''),
+      icon: iconData[index] || '',
+    }));
     const signature = JSON.stringify(
       extensions.map(item => [item.name, item.icon.length]));
     if (!force && signature === lastExtensionsSignature) return;
@@ -339,6 +373,8 @@ function startLoops() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  // offscreen document宛てのメッセージはここでは扱わない。
+  if (!message || message.type === 'vanney_load_icons') return false;
   (async () => {
     await loadIdentity();
     if (message.type === 'get_status') {
