@@ -1,4 +1,4 @@
-Vanney v1.7.1 (Agent registration)
+Vanney v1.8.0 (Agent registration)
 
 A management tool for using several browser profiles side by
 side to download files in parallel.
@@ -75,8 +75,8 @@ Usage
   A red row can be returned to unprocessed with "Hold" and
   retried in another browser.
 - Profile names are shown as they are in Edge. A browser that
-  has not been matched yet shows a "Map" button.
-- "Remove" unregisters the browser from Vanney. To register
+  has not been matched yet shows a "Register" button.
+- "Unregister" unregisters the browser from Vanney. To register
   again, open the Vanney Agent icon at the top right of Edge
   and press "Register with Vanney".
 - Adding a URL creates an unprocessed row. The choices show
@@ -95,8 +95,9 @@ Usage
 - Speed is the average over the last 30 seconds.
 - "Hold" returns the URL to unprocessed so it can be handled
   again in another browser. It does not close the open tab.
-- "Cancel" stops handling the URL in Vanney. It does not stop
-  the browser tab or the download itself.
+- "Cancel" stops the download itself through the Agent.
+  It cannot be resumed. The row becomes "Cancelled" with
+  an orange dot.
 - "Cancel" and deleting an unprocessed URL ask for
   confirmation first, so a stray click does not lose a URL.
   Deleting a finished URL needs no confirmation.
@@ -152,7 +153,7 @@ ipinfo and ipapi.co in that order.
 Japanese / 日本語
 ================================================================
 
-Vanney v1.7.1（Agent登録方式）
+Vanney v1.8.0（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。
@@ -200,7 +201,7 @@ URL送信専用プロファイル（任意）
    右クリックして「このページをVanneyへ送る」、またはVanney Sender
    のポップアップから現在のページを送れます。
 4. 送られたURLはVanneyの未処理キューへ入ります。送信専用
-   プロファイルは登録ブラウザ一覧には表示されません。
+   プロファイルは登録プロファイル一覧には表示されません。
 5. 同じURLが未処理・処理中・DL中の場合は、重複として追加しません。
    完了・中止・失敗したURLは、もう一度送れば追加します。
 
@@ -222,8 +223,8 @@ URL送信専用プロファイル（任意）
   と表示します。赤の行は「保留」で未処理へ戻し、別のブラウザで
   リトライできます。
 - プロファイル名はEdge側の名前をそのまま表示します。対応付けが
-  済んでいないブラウザには「対応付け」ボタンが出ます。
-- 「解除」はVanneyへの登録を解除します。再登録するには、Edge右上の
+  済んでいないブラウザには「登録」ボタンが出ます。
+- 「登録解除」はVanneyへの登録を解除します。再登録するには、Edge右上の
   Vanney Agentアイコンを開き、「Vanneyへ登録する」を押してください。
 - URLを追加すると、未処理の行になります。選択肢には、その時点で
   空きのプロファイルだけが出ます（空きがなければ「空きなし」）。
@@ -238,8 +239,8 @@ URL送信専用プロファイル（任意）
 - 速度は直近30秒間の平均で計算します。
 - 「保留」はURLを未処理へ戻し、別のブラウザで処理し直せるように
   します。開いているタブは閉じません。
-- 「中止」はVanneyでの処理をやめます。ブラウザ側のタブや
-  ダウンロード自体は止めません。
+- 「中止」はAgentを通じてダウンロード自体を止めます。
+  再開はできません。行は「中止」になり、ポッチはオレンジです。
 - 「中止」と未処理URLの「削除」は、押すと確認ダイアログが
   出ます。誤って押してもURLは消えません。完了したURLの
   削除は確認なしで消えます（v1.6.1）。

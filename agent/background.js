@@ -321,6 +321,9 @@ async function handleCommand(command) {
     await openOrFocus('edge://downloads', 'edge://downloads');
   } else if (command.type === 'focus_url' && command.url) {
     await focusJobTab(command);
+  } else if (command.type === 'cancel_download'
+             && Number.isInteger(command.download_id)) {
+    try { await chrome.downloads.cancel(command.download_id); } catch (_) {}
   } else if (command.type === 'report_ip') {
     await reportIp();
   } else if (command.type === 'report_extensions') {

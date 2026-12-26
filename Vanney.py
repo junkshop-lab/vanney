@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.7.1'
+VERSION = '1.8.0'
 # 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
 # 通常実行時はスクリプトの隣にする。
 BASE = (os.path.dirname(os.path.abspath(sys.executable))
@@ -39,7 +39,10 @@ STRINGS = {
     'state_offline': {'ja': '未接続', 'en': 'Offline'},
     'subtitle': {'ja': 'Agentを入れたEdgeプロファイルだけを管理',
                  'en': 'Manages only Edge profiles with the Agent installed'},
-    'registered_browsers': {'ja': '登録ブラウザ', 'en': 'Registered browsers'},
+    'registered_browsers': {'ja': '登録プロファイル', 'en': 'Registered profiles'},
+    'col_browser_profile': {'ja': 'ブラウザ（プロファイル）', 'en': 'Browser (profile)'},
+    'col_extensions': {'ja': '拡張機能', 'en': 'Extensions'},
+    'col_ip': {'ja': 'IP', 'en': 'IP'},
     'global_ip_checking': {'ja': 'Global IP: 確認中…',
                            'en': 'Global IP: checking…'},
     'global_ip_failed': {'ja': 'Global IP: 確認失敗',
@@ -50,17 +53,17 @@ STRINGS = {
     'add': {'ja': '追加', 'en': 'Add'},
     'clear_finished': {'ja': '完了などを消す', 'en': 'Clear finished'},
     'col_status': {'ja': '状態', 'en': 'Status'},
-    'col_browser': {'ja': 'ブラウザ', 'en': 'Browser'},
+    'col_browser': {'ja': 'プロファイル', 'en': 'Profile'},
     'col_progress': {'ja': '進捗', 'en': 'Progress'},
     'col_speed_eta': {'ja': '速度・終了', 'en': 'Speed / ETA'},
     'col_actions': {'ja': '操作', 'en': 'Actions'},
     'guidance': {
-        'ja': '未処理のURLごとにブラウザを選んで「処理」を押してください。'
+        'ja': '未処理のURLごとにプロファイルを選んで「処理」を押してください。'
               'ページ操作は人手で進めます。保留は未処理へ戻し、'
-              '中止はVanneyでの処理をやめます。',
-        'en': 'For each unprocessed URL, choose a browser and press Start. '
+              '中止はダウンロード自体を止めます。',
+        'en': 'For each unprocessed URL, choose a profile and press Start. '
               'Page actions are done by hand. Hold returns the URL to '
-              'unprocessed; Cancel stops handling it in Vanney.'},
+              'unprocessed; Cancel stops the download itself.'},
     'no_browsers': {
         'ja': 'まだ登録されたブラウザがありません。Edgeのプロファイルへ'
               ' agent フォルダの Vanney Agent を入れてください。',
@@ -71,10 +74,10 @@ STRINGS = {
                   'en': 'Bring this browser to the front'},
     'ip_tip': {'ja': '出口IPと国を再確認する',
                'en': 'Re-check the exit IP and country'},
-    'mapping': {'ja': '対応付け', 'en': 'Map'},
+    'mapping': {'ja': '登録', 'en': 'Register'},
     'mapping_tip': {'ja': 'Edgeのプロファイルを選んで対応付ける',
                     'en': 'Choose the Edge profile this Agent belongs to'},
-    'unregister': {'ja': '解除', 'en': 'Remove'},
+    'unregister': {'ja': '登録解除', 'en': 'Unregister'},
     'unregister_tip': {'ja': 'Vanneyへの登録を解除する',
                        'en': 'Unregister from Vanney'},
     'alert_red': {
@@ -134,9 +137,11 @@ STRINGS = {
     'delete': {'ja': '削除', 'en': 'Delete'},
     'cancel_confirm': {
         'ja': 'このURLの処理を中止しますか？\n{target}\n'
-              'ブラウザ側のタブやダウンロードは止まりません。',
-        'en': 'Cancel handling this URL?\n{target}\n'
-              'The browser tab and download will not be stopped.'},
+              'ダウンロード中の場合はダウンロード自体を止めます。'
+              '再開はできません。',
+        'en': 'Cancel this URL?\n{target}\n'
+              'If downloading, the download itself will be stopped. '
+              'It cannot be resumed.'},
     'delete_confirm': {
         'ja': 'このURLを一覧から削除しますか？\n{target}',
         'en': 'Delete this URL from the list?\n{target}'},
@@ -163,10 +168,10 @@ STRINGS = {
         'en': 'Returned the URL to unprocessed. '
               'You can retry it in another browser.'},
     'msg_cancelled': {
-        'ja': 'Vanneyでの処理を中止しました。'
-              'ブラウザ側のタブやダウンロードは止めていません。',
-        'en': 'Stopped handling it in Vanney. '
-              'The browser tab and download were not stopped.'},
+        'ja': '中止しました。ダウンロード中だった場合は、'
+              'ダウンロード自体を止めました。',
+        'en': 'Cancelled. If it was downloading, '
+              'the download itself was stopped.'},
     'msg_agent_registered': {'ja': '{name} が登録されました。',
                              'en': '{name} has been registered.'},
     'msg_enqueued': {
@@ -1200,6 +1205,8 @@ class Window(QWidget):
                 if widget:
                     widget.deleteLater()
             self.browser_widgets = {}
+            if agents:
+                self.browser_layout.addWidget(self.make_browser_header())
             if not agents:
                 label = QLabel(tr('no_browsers'))
                 label.setWordWrap(True)
@@ -1210,6 +1217,30 @@ class Window(QWidget):
                 self.browser_layout.addWidget(widget['frame'])
         for agent in agents:
             self.update_browser_widget(agent)
+
+    def make_browser_header(self):
+        frame = QFrame()
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(8, 0, 6, 0)
+        row.setSpacing(8)
+        widths = (18, 150, 84, 104 if LANG == 'en' else 58)
+        labels = ('', tr('col_browser_profile'), tr('col_extensions'),
+                  tr('col_status'))
+        for text, width in zip(labels, widths):
+            label = QLabel(text)
+            label.setFixedWidth(width)
+            label.setStyleSheet('color:#94A3B8;font-size:11px;')
+            row.addWidget(label)
+        ip_label = QLabel(tr('col_ip'))
+        ip_label.setStyleSheet('color:#94A3B8;font-size:11px;')
+        ip_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        row.addWidget(ip_label)
+        # ボタン欄の見出しは出さない。幅だけ確保して列をそろえる。
+        spacer = QWidget()
+        spacer.setFixedWidth(58 + 44 + 84 + 84 + 24 if LANG == 'en'
+                             else 54 + 54 + 84 + 84 + 24)
+        row.addWidget(spacer)
+        return frame
 
     def make_browser_widget(self, agent_id, index=0):
         frame = QFrame()
@@ -1235,7 +1266,7 @@ class Window(QWidget):
         state = QLabel()
         state.setObjectName('statePill')
         state.setAlignment(Qt.AlignCenter)
-        state.setFixedWidth(86 if LANG == 'en' else 58)
+        state.setFixedWidth(104 if LANG == 'en' else 58)
         address = QLabel()
         address.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         front = QPushButton(tr('front'))
@@ -1259,17 +1290,21 @@ class Window(QWidget):
         if LANG == 'en':
             front.setFixedWidth(58)
             ip_button.setFixedWidth(44)
-            mapping.setFixedWidth(56)
-            unregister.setFixedWidth(72)
+            mapping.setFixedWidth(84)
+            unregister.setFixedWidth(84)
         else:
-            for button in (front, ip_button, unregister):
+            for button in (front, ip_button):
                 button.setFixedWidth(54)
-            mapping.setFixedWidth(72)
+            mapping.setFixedWidth(84)
+            unregister.setFixedWidth(84)
         # 対応付けボタンが無い行でも、後ろのボタンの頭がずれないよう
         # 非表示時も場所を確保する。
         mapping_policy = mapping.sizePolicy()
         mapping_policy.setRetainSizeWhenHidden(True)
         mapping.setSizePolicy(mapping_policy)
+        unregister_policy = unregister.sizePolicy()
+        unregister_policy.setRetainSizeWhenHidden(True)
+        unregister.setSizePolicy(unregister_policy)
         for widget in (dot, name, ext_box, state, address, front, ip_button, mapping, unregister):
             row.addWidget(widget)
         return {'frame': frame, 'dot': dot, 'name': name, 'state': state,
@@ -1309,6 +1344,7 @@ class Window(QWidget):
                 tr('profile_name_tip') if agent.get('profile_dir')
                 else tr('temp_name_tip')))
         widgets['mapping'].setVisible(not agent.get('profile_dir'))
+        widgets['unregister'].setVisible(bool(agent.get('profile_dir')))
         self.update_extension_icons(agent, widgets)
         widgets['state'].setText(tr('state_' + state))
         if agent.get('ip'):
@@ -1743,7 +1779,7 @@ class Window(QWidget):
             status_colors = {
                 'unprocessed': '#64748B', 'processing': '#38BDF8',
                 'downloading': '#22C55E', 'completed': '#22C55E',
-                'cancelled': '#64748B', 'failed': '#EF4444',
+                'cancelled': '#F97316', 'failed': '#EF4444',
             }
             alert_color = {'yellow': '#FACC15', 'red': '#EF4444'}.get(
                 alert, status_colors.get(status, '#64748B'))
@@ -1914,6 +1950,14 @@ class Window(QWidget):
             tr('cancel_confirm', target=self.job_target_label(job)))
         if answer != QMessageBox.Yes:
             return
+        if job.get('status') == 'downloading' and job.get('agent_id'):
+            download_key = job.get('download_key') or ''
+            download_id = download_key.rsplit(':', 1)[-1]
+            if download_id.isdigit():
+                store.send_command(job['agent_id'], {
+                    'type': 'cancel_download',
+                    'download_id': int(download_id),
+                })
         job['status'] = 'cancelled'
         job['finished_at'] = time.time()
         store.dirty = True
