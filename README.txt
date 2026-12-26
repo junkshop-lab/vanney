@@ -1,4 +1,4 @@
-Vanney v1.6.2 (Agent registration)
+Vanney v1.7.0 (Agent registration)
 
 A management tool for using several browser profiles side by
 side to download files in parallel.
@@ -102,6 +102,13 @@ Usage
 - Vanney does not pause or resume downloads.
 - Downloads not handed over by Vanney also appear in the URL
   list if they start in a registered browser.
+- The browser row shows the icons of the extensions enabled
+  in that profile next to the profile name, up to 3, with
+  the rest shown as "+N". Hover to see the names. (v1.7.0)
+  For this, the Agent reads the list and icons of the other
+  extensions enabled in the same profile. Vanney never
+  operates other extensions (it does not enable, disable,
+  or remove them). The Sender is unchanged.
 
 Upgrading from v1.5.0
 - Overwrite Vanney.py and the contents of the agent and sender
@@ -135,7 +142,7 @@ ipinfo and ipapi.co in that order.
 Japanese / 日本語
 ================================================================
 
-Vanney v1.6.2（Agent登録方式）
+Vanney v1.7.0（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。
@@ -225,6 +232,13 @@ URL送信専用プロファイル（任意）
 - 一時停止・再開はしません。
 - Vanneyから渡していないダウンロードも、登録済みブラウザで始まれば
   URL一覧へ表示します。
+- ブラウザ行では、プロファイル名の横に、そのプロファイルで
+  有効な拡張機能のアイコンが出ます。最大3個までで、残りは
+  「+N」と表示し、名前はツールチップで確認できます
+  （v1.7.0）。このためAgentは、同じプロファイルで有効な
+  他の拡張機能の一覧とアイコンを読み取ります。Vanneyが
+  他の拡張機能を操作（有効化・無効化・削除）することは
+  ありません。Senderは変更ありません。
 
 v1.5.0から入れ替える場合
 - Vanney.py と agent / sender フォルダの中身を上書きし、各

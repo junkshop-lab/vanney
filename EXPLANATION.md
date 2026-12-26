@@ -60,6 +60,8 @@ Pressing the "Front" button brings that profile's browser to the front. While pr
 
 Column widths in the URL list can be changed by dragging the header borders. They are remembered for the next start. Double-click a header to return to the default widths. The Actions column cannot be made so narrow that its buttons no longer fit. (v1.6.2)
 
+Next to the profile name in the browser row, the icons of the extensions enabled in that profile are shown, up to 3, with the rest shown as "+N". Hovering shows the names. If a profile has only a VPN extension besides the Agent, you can tell at a glance which VPN that profile uses. For this, the Agent reads the list and icons of the other extensions enabled in the same profile. This is read-only: Vanney never operates other extensions (it does not enable, disable, or remove them). The Sender is unchanged. (v1.7.0)
+
 ## 5. Using Vanney
 
 Vanney requires Python and PySide6. The main app is `Vanney.py`; running it opens the dashboard.
@@ -146,6 +148,8 @@ Vanneyの画面上部には、本体から見たGlobal IPが表示されます�
 「中止」と未処理URLの「削除」は、押すと確認ダイアログが出ます。誤って押してもURLは消えません。完了したURLの削除は確認なしで消えます（v1.6.1）。
 
 URL一覧の欄の幅は、見出しの境界をドラッグして変えられます。幅は保存され、次回起動でも保たれます。見出しをダブルクリックすると初期の幅に戻ります。操作欄はボタンが収まらなくなるほど狭くはできません（v1.6.2）。
+
+ブラウザ行のプロファイル名の横には、そのプロファイルで有効な拡張機能のアイコンが出ます。最大3個までで、残りは「+N」と表示し、名前はツールチップで確認できます。Agentの他にVPN拡張機能だけを入れているプロファイルなら、どのVPNを使っているかが一目で分かります。このためAgentは、同じプロファイルで有効な他の拡張機能の一覧とアイコンを読み取ります。読み取りだけで、Vanneyが他の拡張機能を操作（有効化・無効化・削除）することはありません。Senderは変更ありません（v1.7.0）。
 
 ## 5. Vanneyの利用
 

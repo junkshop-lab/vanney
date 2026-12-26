@@ -2,15 +2,15 @@ import ipaddress, json, os, re, sys, threading, time, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from PySide6.QtCore import QEvent, QLocale, Qt, Signal, QObject, QTimer
-from PySide6.QtGui import QColor, QIcon, QPalette
+from PySide6.QtCore import QByteArray, QEvent, QLocale, Qt, Signal, QObject, QTimer
+from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QLineEdit, QTableWidget, QHeaderView, QMessageBox, QGridLayout,
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.6.2'
+VERSION = '1.7.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -83,6 +83,8 @@ STRINGS = {
                      'en': 'This is your global address.'},
     'profile_name_tip': {'ja': 'Edgeのプロファイル名',
                          'en': 'Edge profile name'},
+    'extensions_tip': {'ja': '有効な拡張機能: {names}',
+                       'en': 'Enabled extensions: {names}'},
     'temp_name_tip': {
         'ja': '対応付け前は仮名です。Edgeプロファイル名ではありません。',
         'en': 'Temporary name until mapped. Not the Edge profile name.'},
@@ -399,11 +401,16 @@ class Store:
         self.commands = {}
         self.window_count = {}
         self.last_window_seen = {}
+        # 拡張機能リストは保存せず、Agentからの報告で保持する。
+        self.agent_extensions = {}
+        # 本体起動後に各Agentへ一度だけ再送を求めるための集合。
+        self.extensions_requested = set()
         self.next_agent_number = 1
         self.language = default_language()
         self.column_widths = None
         self.dirty = False
         self.load_settings()
+        self.extensions_requested = set(self.agents)
 
     def load_settings(self):
         try:
@@ -508,9 +515,18 @@ class Store:
                 }
                 self.next_agent_number += 1
                 self.agents[agent_id] = agent
+                self.extensions_requested.add(agent_id)
                 self.dirty = True
             agent['last_seen'] = time.time()
             return agent, created
+
+    def take_extensions_request(self, agent_id):
+        """再送要求があれば取り出してTrueを返す（一度だけ）。"""
+        with self.lock:
+            if agent_id in self.extensions_requested:
+                self.extensions_requested.discard(agent_id)
+                return True
+            return False
 
     def touch_window(self, agent_id, count):
         with self.lock:
@@ -581,6 +597,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if created:
             signals.event.emit({'type': 'registered', 'agent_id': agent_id})
+        if store.take_extensions_request(agent_id):
+            # 本体再起動後や新規登録時に、拡張機能リストの再送を求める。
+            # 旧Agentは未知のコマンドを無視するだけなので壊れない。
+            self.send_json({'ok': True,
+                            'command': {'type': 'report_extensions'},
+                            'agent_name': agent.get('name', '')})
+            return
         command = store.wait_command(agent_id)
         self.send_json({'ok': True, 'command': command,
                         'agent_name': agent.get('name', '')})
@@ -593,7 +616,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length', 0))
         except Exception:
             length = 0
-        if length < 0 or length > 65536:
+        if length < 0 or length > 1048576:
             self.send_json({'ok': False, 'error': 'invalid request'}, 400)
             return
         try:
@@ -1193,6 +1216,10 @@ class Window(QWidget):
         name = QLabel()
         name.setStyleSheet('font-weight:bold;')
         name.setMinimumWidth(150)
+        ext_box = QWidget()
+        ext_layout = QHBoxLayout(ext_box)
+        ext_layout.setContentsMargins(0, 0, 0, 0)
+        ext_layout.setSpacing(3)
         state = QLabel()
         state.setObjectName('statePill')
         state.setAlignment(Qt.AlignCenter)
@@ -1226,11 +1253,12 @@ class Window(QWidget):
             for button in (front, ip_button, unregister):
                 button.setFixedWidth(54)
             mapping.setFixedWidth(72)
-        for widget in (dot, name, state, address, front, ip_button, mapping, unregister):
+        for widget in (dot, name, ext_box, state, address, front, ip_button, mapping, unregister):
             row.addWidget(widget)
         return {'frame': frame, 'dot': dot, 'name': name, 'state': state,
                 'address': address, 'front': front, 'ip': ip_button,
-                'mapping': mapping}
+                'mapping': mapping, 'ext_box': ext_box,
+                'ext_layout': ext_layout, 'ext_signature': None}
 
     def ip_alert_tooltip(self, level, job_status=''):
         if level == 'red':
@@ -1261,6 +1289,7 @@ class Window(QWidget):
             tr('profile_name_tip') if agent.get('profile_dir')
             else tr('temp_name_tip'))
         widgets['mapping'].setVisible(not agent.get('profile_dir'))
+        self.update_extension_icons(agent, widgets)
         widgets['state'].setText(tr('state_' + state))
         if agent.get('ip'):
             address = agent['ip']
@@ -1275,6 +1304,59 @@ class Window(QWidget):
         connected = store.is_connected(agent['id'])
         widgets['front'].setEnabled(connected)
         widgets['ip'].setEnabled(connected)
+
+    def update_extension_icons(self, agent, widgets):
+        """プロファイル名の横に有効な拡張機能のアイコンを並べる。
+
+        最大3個まで表示し、残りは「+N」と畳む。旧Agentなど
+        報告が無い場合は何も表示しない。
+        """
+        with store.lock:
+            extensions = list(store.agent_extensions.get(agent['id']) or [])
+        signature = tuple((item.get('name', ''), len(item.get('icon') or ''))
+                          for item in extensions)
+        if signature == widgets.get('ext_signature'):
+            return
+        widgets['ext_signature'] = signature
+        layout = widgets['ext_layout']
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+        if not extensions:
+            widgets['ext_box'].setToolTip('')
+            widgets['ext_box'].setVisible(False)
+            return
+        tooltip = tr('extensions_tip',
+                     names=', '.join(item.get('name', '')
+                                     for item in extensions))
+        widgets['ext_box'].setToolTip(tooltip)
+        for item in extensions[:3]:
+            label = QLabel()
+            label.setFixedSize(16, 16)
+            label.setToolTip(tooltip)
+            pixmap = QPixmap()
+            icon = item.get('icon') or ''
+            if icon:
+                pixmap.loadFromData(QByteArray.fromBase64(icon.encode()))
+            if not pixmap.isNull():
+                label.setPixmap(pixmap.scaled(
+                    16, 16, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            else:
+                # アイコンが無い場合は名前の頭文字で代用する。
+                label.setText((item.get('name') or '?')[:1])
+                label.setAlignment(Qt.AlignCenter)
+                label.setStyleSheet(
+                    'background:#334155; border-radius:3px;'
+                    ' color:#CBD5E1; font-size:10px;')
+            layout.addWidget(label)
+        if len(extensions) > 3:
+            more = QLabel(f"+{len(extensions) - 3}")
+            more.setToolTip(tooltip)
+            more.setStyleSheet('color:#94A3B8; font-size:11px;')
+            layout.addWidget(more)
+        widgets['ext_box'].setVisible(True)
 
     def focus_agent(self, agent_id):
         if store.is_connected(agent_id):
@@ -1395,6 +1477,8 @@ class Window(QWidget):
         with store.condition:
             store.blocked_agent_ids.add(agent_id)
             store.agents.pop(agent_id, None)
+            store.agent_extensions.pop(agent_id, None)
+            store.extensions_requested.discard(agent_id)
             store.commands.setdefault(agent_id, []).append({'type': 'disable'})
             store.condition.notify_all()
             store.dirty = True
@@ -1839,6 +1923,21 @@ class Window(QWidget):
             if agent_id not in self.profile_prompt_queue:
                 self.profile_prompt_queue.append(agent_id)
             QTimer.singleShot(100, self.prompt_next_profile)
+            return
+        if event_type == 'extensions':
+            cleaned = []
+            for item in (data.get('extensions') or [])[:10]:
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get('name') or '')[:100]
+                icon = item.get('icon') or ''
+                if not isinstance(icon, str) or len(icon) > 100000:
+                    icon = ''
+                if name:
+                    cleaned.append({'name': name, 'icon': icon})
+            with store.lock:
+                store.agent_extensions[agent_id] = cleaned
+            self.refresh_browsers()
             return
         if event_type == 'window':
             self.refresh_browsers()

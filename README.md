@@ -22,6 +22,7 @@ The main window has a JA / EN language switch (v1.6.0). The initial language fol
 
 - Registers Edge profiles that have the Agent installed, and shows the Edge profile name as-is
 - Shows the exit IP and country of each registered browser
+- Shows the icons of the extensions enabled in each profile next to the profile name (up to 3, the rest as "+N"; hover for names) (v1.7.0)
 - Lets you choose which browser handles each URL
 - Page operations are done by hand
 - Shows download progress, speed, remaining time and expected finish time
@@ -58,7 +59,7 @@ There are two extensions: Vanney Agent in the `agent` folder for processing, and
 
 Vanney Agent is an unpacked extension loaded through Edge's developer mode. It has not gone through Microsoft Edge Add-ons review, signing, or automatic updates.
 
-Vanney Agent's permissions are limited to tabs, downloads, storage, alarms, and communication with IP-check sites and with Vanney itself on `127.0.0.1`. It has no permission to read page contents. It does, however, handle tab URLs, download destinations and file names. Vanney Sender's permissions are only the current tab, the right-click menu, and communication with Vanney on `127.0.0.1`.
+Vanney Agent's permissions are limited to tabs, downloads, storage, alarms, reading the list and icons of the other extensions enabled in the same profile, and communication with IP-check sites and with Vanney itself on `127.0.0.1`. The extension list is read only to show the icons next to the profile name; Vanney never operates other extensions (it does not enable, disable, or remove them). It has no permission to read page contents. It does, however, handle tab URLs, download destinations and file names. Vanney Sender's permissions are only the current tab, the right-click menu, and communication with Vanney on `127.0.0.1`.
 
 Use it only if you understand what installing an extension in developer mode means and what the risks are, and after checking the source. Do not use copies whose origin you do not know.
 
@@ -75,6 +76,7 @@ Use it only if you understand what installing an extension in developer mode mea
 - "Cancel" and deleting an unprocessed URL ask for confirmation first, so a stray click does not lose a URL. Deleting a finished URL needs no confirmation. (v1.6.1)
 - Column widths in the URL list can be changed by dragging the header borders. They are remembered for the next start. Double-click a header to return to the default widths. The Actions column cannot be made so narrow that its buttons no longer fit. (v1.6.2)
 - Downloads not handed over by Vanney also appear in the URL list if they start in a registered browser.
+- The browser row shows the icons of the extensions enabled in that profile next to the profile name. (v1.7.0) The Sender is unchanged.
 
 For details, see the bundled `README.txt`.
 
@@ -128,6 +130,7 @@ Windows用。無料・無保証・サポートなしで自由にお使いくだ�
 
 - Agentを入れたEdgeプロファイルをVanneyへ登録し、Edgeのプロファイル名をそのまま表示する
 - 登録ブラウザごとの出口IPと国を表示する
+- プロファイル名の横に、そのプロファイルで有効な拡張機能のアイコンを表示する（最大3個、残りは「+N」、名前はツールチップで確認）（v1.7.0）
 - URLごとに処理するブラウザを指定する
 - ページ内の操作は人手で進める
 - ダウンロードの進捗、速度、残り時間、終了予定を表示する
@@ -164,7 +167,7 @@ URL探し用のEdgeプロファイルを用意し、そこへ `sender` フォル
 
 Vanney Agentは、Edgeの開発者モードで読み込む未パッケージ拡張機能です。Microsoft Edge Add-onsの審査、署名、自動更新は通っていません。
 
-Vanney Agentの権限は、タブ、ダウンロード、保存領域、アラームと、IP確認サイトおよび `127.0.0.1` 上のVanney本体への通信に限っています。ページの中身を読む権限はありません。ただし、タブのURL、ダウンロード先、ファイル名は扱います。Vanney Senderの権限は、現在のタブと右クリックメニュー、`127.0.0.1` 上のVanney本体への通信だけです。
+Vanney Agentの権限は、タブ、ダウンロード、保存領域、アラーム、同じプロファイルで有効な他の拡張機能の一覧とアイコンの読み取りと、IP確認サイトおよび `127.0.0.1` 上のVanney本体への通信に限っています。拡張機能の一覧は、プロファイル名の横にアイコンを表示するためだけに読み取ります。Vanneyが他の拡張機能を操作（有効化・無効化・削除）することはありません。ページの中身を読む権限はありません。ただし、タブのURL、ダウンロード先、ファイル名は扱います。Vanney Senderの権限は、現在のタブと右クリックメニュー、`127.0.0.1` 上のVanney本体への通信だけです。
 
 開発者モードで拡張機能を入れる意味とリスクを理解し、ソースを確認したうえで使ってください。入手先が分からないコピーは使わないでください。
 
@@ -181,6 +184,7 @@ Vanney Agentの権限は、タブ、ダウンロード、保存領域、アラ�
 - 「中止」と未処理URLの「削除」は、押すと確認ダイアログが出ます。誤って押してもURLは消えません。完了したURLの削除は確認なしで消えます（v1.6.1）。
 - URL一覧の欄の幅は、見出しの境界をドラッグして変えられます。幅は保存され、次回起動でも保たれます。見出しをダブルクリックすると初期の幅に戻ります。操作欄はボタンが収まらなくなるほど狭くはできません（v1.6.2）。
 - Vanneyから渡していないダウンロードも、登録済みブラウザで始まればURL一覧へ表示します。
+- ブラウザ行では、プロファイル名の横に、そのプロファイルで有効な拡張機能のアイコンが出ます（v1.7.0）。Senderは変更ありません。
 
 詳しくは、同梱の `README.txt` をお読みください。
 

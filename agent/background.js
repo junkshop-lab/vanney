@@ -11,6 +11,7 @@ let agentId = '';
 let enabled = true;
 let loopsStarted = false;
 let polling = false;
+let lastExtensionsSignature = '';
 
 async function loadIdentity() {
   const saved = await chrome.storage.local.get(['agentId', 'enabled']);
@@ -53,6 +54,65 @@ async function post(data) {
   const result = await response.json().catch(() => null);
   if (result && result.blocked) await setEnabled(false);
   return result;
+}
+
+
+// 同じプロファイルで有効な他の拡張機能の一覧とアイコンを本体へ送る。
+// 読み取りのみで、他の拡張機能を操作することは一切しない。
+async function fetchIconBase64(icons) {
+  if (!Array.isArray(icons) || !icons.length) return '';
+  const sorted = [...icons].filter(icon => icon && icon.url)
+    .sort((a, b) => Math.abs((a.size || 0) - 32) - Math.abs((b.size || 0) - 32));
+  if (!sorted.length) return '';
+  try {
+    const response = await fetch(sorted[0].url);
+    if (!response.ok) return '';
+    const buffer = await response.arrayBuffer();
+    if (!buffer.byteLength || buffer.byteLength > 65536) return '';
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    return btoa(binary);
+  } catch (_) {
+    return '';
+  }
+}
+
+async function reportExtensions(force = false) {
+  if (!enabled || BROWSER !== 'edge' || !chrome.management) return;
+  try {
+    await loadIdentity();
+    if (!enabled) return;
+    const all = await chrome.management.getAll();
+    const targets = all.filter(item =>
+      item && item.enabled && item.type === 'extension' &&
+      item.id !== chrome.runtime.id &&
+      item.name !== 'Vanney Agent' && item.name !== 'Vanney Sender'
+    ).slice(0, 10);
+    const extensions = [];
+    for (const item of targets) {
+      extensions.push({
+        name: String(item.name || ''),
+        icon: await fetchIconBase64(item.icons),
+      });
+    }
+    const signature = JSON.stringify(
+      extensions.map(item => [item.name, item.icon.length]));
+    if (!force && signature === lastExtensionsSignature) return;
+    lastExtensionsSignature = signature;
+    await post({type: 'extensions', extensions});
+  } catch (error) {
+    console.warn('extensions report failed', error);
+  }
+}
+
+if (chrome.management) {
+  chrome.management.onInstalled.addListener(() => reportExtensions());
+  chrome.management.onUninstalled.addListener(() => reportExtensions());
+  chrome.management.onEnabled.addListener(() => reportExtensions());
+  chrome.management.onDisabled.addListener(() => reportExtensions());
 }
 
 async function reportIp() {
@@ -229,6 +289,8 @@ async function handleCommand(command) {
     await focusJobTab(command);
   } else if (command.type === 'report_ip') {
     await reportIp();
+  } else if (command.type === 'report_extensions') {
+    await reportExtensions(true);
   } else if (command.type === 'open_url' && command.url) {
     try {
       const tab = await createTabInWindow(command.url);
@@ -265,6 +327,7 @@ async function pollCommands() {
 function startLoops() {
   if (!enabled || BROWSER !== 'edge') return;
   reportWindows();
+  reportExtensions();
   reportIp();
   reportActiveDownloads();
   pollCommands();
