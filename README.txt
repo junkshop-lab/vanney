@@ -1,4 +1,4 @@
-Vanney v1.7.0 (Agent registration)
+Vanney v1.7.1 (Agent registration)
 
 A management tool for using several browser profiles side by
 side to download files in parallel.
@@ -142,7 +142,7 @@ ipinfo and ipapi.co in that order.
 Japanese / 日本語
 ================================================================
 
-Vanney v1.7.0（Agent登録方式）
+Vanney v1.7.1（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。

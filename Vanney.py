@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.7.0'
+VERSION = '1.7.1'
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
@@ -770,6 +770,7 @@ QPushButton#process { background:#0F766E; border-color:#14B8A6; }
 QPushButton#hold { background:#92400E; border-color:#D97706; }
 QPushButton#cancel { background:#7F1D2D; border-color:#E11D48; }
 QPushButton#delete { background:#334155; }
+QPushButton#process, QPushButton#hold, QPushButton#cancel, QPushButton#delete { padding:5px 4px; }
 QPushButton#lang { padding:3px 10px; color:#94A3B8; }
 QPushButton#lang:checked { background:#2563EB; border-color:#3B82F6; color:#F8FAFC; font-weight:bold; }
 QTableWidget { background:#111C2E; alternate-background-color:#162033; border:1px solid #334155; gridline-color:#263449; }
@@ -965,7 +966,7 @@ class Window(QWidget):
         # 操作欄はボタン3個（前面・保留・中止 / Front・Hold・Cancel）が
         # 収まる幅を下限にする。英語の方が文言が長い分広い。
         if LANG == 'en':
-            return (140, 92, 100, 140, 120, 200)
+            return (140, 104, 100, 140, 120, 200)
         return (140, 64, 100, 140, 120, 170)
 
     def default_column_widths(self):
@@ -1213,17 +1214,24 @@ class Window(QWidget):
         row.setContentsMargins(8, 3, 6, 3)
         row.setSpacing(8)
         dot = QLabel('●')
+        dot.setFixedWidth(18)
+        dot.setAlignment(Qt.AlignCenter)
         name = QLabel()
         name.setStyleSheet('font-weight:bold;')
-        name.setMinimumWidth(150)
+        # 名前の長さで後ろの表示の頭がずれないよう固定幅にする。
+        name.setFixedWidth(150)
         ext_box = QWidget()
+        # アイコン3個＋「+N」が収まる幅を常時確保し、アイコンが
+        # 無い行・旧Agentの行でも後ろの表示の頭をそろえる。
+        ext_box.setFixedWidth(84)
         ext_layout = QHBoxLayout(ext_box)
         ext_layout.setContentsMargins(0, 0, 0, 0)
         ext_layout.setSpacing(3)
+        ext_layout.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         state = QLabel()
         state.setObjectName('statePill')
         state.setAlignment(Qt.AlignCenter)
-        state.setMinimumWidth(86 if LANG == 'en' else 58)
+        state.setFixedWidth(86 if LANG == 'en' else 58)
         address = QLabel()
         address.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         front = QPushButton(tr('front'))
@@ -1253,11 +1261,16 @@ class Window(QWidget):
             for button in (front, ip_button, unregister):
                 button.setFixedWidth(54)
             mapping.setFixedWidth(72)
+        # 対応付けボタンが無い行でも、後ろのボタンの頭がずれないよう
+        # 非表示時も場所を確保する。
+        mapping_policy = mapping.sizePolicy()
+        mapping_policy.setRetainSizeWhenHidden(True)
+        mapping.setSizePolicy(mapping_policy)
         for widget in (dot, name, ext_box, state, address, front, ip_button, mapping, unregister):
             row.addWidget(widget)
         return {'frame': frame, 'dot': dot, 'name': name, 'state': state,
                 'address': address, 'front': front, 'ip': ip_button,
-                'mapping': mapping, 'ext_box': ext_box,
+                'mapping': mapping, 'unregister': unregister, 'ext_box': ext_box,
                 'ext_layout': ext_layout, 'ext_signature': None}
 
     def ip_alert_tooltip(self, level, job_status=''):
@@ -1283,11 +1296,14 @@ class Window(QWidget):
         widgets['dot'].setToolTip(
             self.ip_alert_tooltip(alert) if alert
             else tr('state_' + state))
-        widgets['name'].setText(
-            self.agent_display_name(agent))
+        display_name = self.agent_display_name(agent)
+        # 固定幅の中で省略表示し、全文はツールチップで見られるようにする。
+        widgets['name'].setText(widgets['name'].fontMetrics().elidedText(
+            display_name, Qt.ElideRight, widgets['name'].width()))
         widgets['name'].setToolTip(
-            tr('profile_name_tip') if agent.get('profile_dir')
-            else tr('temp_name_tip'))
+            display_name + '\n' + (
+                tr('profile_name_tip') if agent.get('profile_dir')
+                else tr('temp_name_tip')))
         widgets['mapping'].setVisible(not agent.get('profile_dir'))
         self.update_extension_icons(agent, widgets)
         widgets['state'].setText(tr('state_' + state))
@@ -1325,8 +1341,8 @@ class Window(QWidget):
             if widget:
                 widget.deleteLater()
         if not extensions:
+            # 固定幅の空きとして残し、後ろの表示の頭をそろえる。
             widgets['ext_box'].setToolTip('')
-            widgets['ext_box'].setVisible(False)
             return
         tooltip = tr('extensions_tip',
                      names=', '.join(item.get('name', '')
@@ -1353,10 +1369,10 @@ class Window(QWidget):
             layout.addWidget(label)
         if len(extensions) > 3:
             more = QLabel(f"+{len(extensions) - 3}")
+            more.setFixedWidth(24)
             more.setToolTip(tooltip)
             more.setStyleSheet('color:#94A3B8; font-size:11px;')
             layout.addWidget(more)
-        widgets['ext_box'].setVisible(True)
 
     def focus_agent(self, agent_id):
         if store.is_connected(agent_id):
@@ -1587,9 +1603,13 @@ class Window(QWidget):
             status_layout.setSpacing(3)
             alert_dot = QLabel('●')
             alert_dot.setStyleSheet('color:transparent;font-size:15px;')
+            # ポッチと状態文字の領域を固定し、状態が変わっても
+            # 頭の位置がずれないようにする。
+            alert_dot.setFixedWidth(16)
+            alert_dot.setAlignment(Qt.AlignCenter)
             status_widget = QLabel(status_label(job.get('status')))
-            status_widget.setAlignment(Qt.AlignCenter)
-            status_layout.addStretch()
+            status_widget.setFixedWidth(80 if LANG == 'en' else 40)
+            status_widget.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             status_layout.addWidget(alert_dot)
             status_layout.addWidget(status_widget)
             status_layout.addStretch()
@@ -1609,7 +1629,9 @@ class Window(QWidget):
                 widgets['combo'] = combo
             else:
                 browser_label = QLabel(self.agent_name(job.get('agent_id', '')))
-                browser_label.setAlignment(Qt.AlignCenter)
+                # 選択欄（コンボ）の文字の頭とそろうよう左寄せにする。
+                browser_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                browser_label.setIndent(8)
                 self.table.setCellWidget(row, 2, browser_label)
                 widgets['browser'] = browser_label
 
@@ -1656,6 +1678,9 @@ class Window(QWidget):
                 label = tr(key)
                 button = QPushButton(label)
                 button.setObjectName(key)
+                # 状態で出るボタンが変わっても、1・2・3個目の頭が
+                # 全行でそろうよう、全ボタン同幅に固定する。
+                button.setFixedWidth(62 if LANG == 'en' else 52)
                 button.clicked.connect(
                     lambda _=False, job_id=job['id'], fn=handler: fn(job_id))
                 action_layout.addWidget(button)
