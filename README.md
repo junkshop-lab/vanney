@@ -12,7 +12,8 @@ For a detailed explanation, see [Vanney Explanation](EXPLANATION.md).
 
 For Windows. Free to use, with no warranty and no support.
 This software was made almost entirely with AI.
-No compiled exe is provided; only the source code is published.
+
+Download `Vanney-vX.Y.Z.zip` from the [Releases](https://github.com/junkshop-lab/vanney/releases) page, extract it, and run `Vanney\Vanney.exe`. The ZIP also contains the `agent` and `sender` folders to load into Edge (see "First-time setup" below). The exe is not code-signed, so Windows SmartScreen may show a warning on first run. You can also run it from source; see "Running from source" below.
 
 The main window has a JA / EN language switch (v1.6.0). The initial language follows the OS locale, and your choice is remembered. The Agent and Sender extensions follow the browser's UI language.
 
@@ -122,7 +123,8 @@ DLしたいファイルのURLを入力して、処理させるプロファイル
 
 Windows用。無料・無保証・サポートなしで自由にお使いください。
 本ソフトは、ほとんどAIで作成しました。
-コンパイル済みexeは置かず、ソースコードのみ公開しています。
+
+[Releases](https://github.com/junkshop-lab/vanney/releases) ページから `Vanney-vX.Y.Z.zip` をダウンロードして展開し、`Vanney\Vanney.exe` を起動してください。ZIPには、Edgeへ読み込む `agent` / `sender` フォルダも入っています（下の「初回設定」参照）。exeにはコード署名がないため、初回起動時にWindows SmartScreenの警告が出る場合があります。ソースから動かすこともできます（下の「ソースから動かす場合」参照）。
 
 本体画面にはJA / ENの言語切り替えスイッチがあります（v1.6.0）。初期値はOSの言語に合わせ、選択は保存されます。AgentとSenderはブラウザの表示言語に追随します。
 

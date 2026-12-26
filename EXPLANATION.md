@@ -64,7 +64,7 @@ Next to the profile name in the browser row, the icons of the extensions enabled
 
 ## 5. Using Vanney
 
-Vanney requires Python and PySide6. The main app is `Vanney.py`; running it opens the dashboard.
+Download `Vanney-vX.Y.Z.zip` from the Releases page on GitHub, extract it, and run `Vanney\Vanney.exe` to open the dashboard. The `agent` and `sender` folders in the same folder are loaded into Edge as described below. The exe is not code-signed, so Windows SmartScreen may show a warning on first run. If Python and PySide6 are installed, you can also run the main app `Vanney.py` from source.
 
 Install Agent into the profiles used for downloading. The initial setup is done once per profile.
 
@@ -153,7 +153,7 @@ URL一覧の欄の幅は、見出しの境界をドラッグして変えられ�
 
 ## 5. Vanneyの利用
 
-Vanneyを使うには、PythonとPySide6が必要です。本体は `Vanney.py` で、実行するとダッシュボードが開きます。
+GitHubのReleasesページから `Vanney-vX.Y.Z.zip` をダウンロードして展開し、`Vanney\Vanney.exe` を起動するとダッシュボードが開きます。同じフォルダにある `agent` / `sender` フォルダは、下の手順でEdgeへ読み込みます。exeにはコード署名がないため、初回起動時にWindows SmartScreenの警告が出る場合があります。PythonとPySide6が入っていれば、ソースの本体 `Vanney.py` を実行することもできます。
 
 DLに使うプロファイルにはAgentをインストールします。初回設定は、プロファイルごとに一度だけ行います。
 

@@ -12,8 +12,16 @@ download status on one screen.
 The name is a coined word: "vanne", French for a valve or
 sluice gate, plus "-ey".
 
+Download Vanney-vX.Y.Z.zip from the Releases page on GitHub,
+extract it, and run Vanney.exe in the Vanney folder. The
+agent and sender folders in the same folder are loaded into
+Edge as described below. The exe is not code-signed, so
+Windows SmartScreen may show a warning on first run. You can
+also run Vanney.py from source if Python and PySide6 are
+installed.
+
 First-time setup (once per profile)
-1. Run Vanney.py.
+1. Run Vanney.exe (or Vanney.py, if running from source).
 2. Open the Edge profile you want to register. You can use a
    profile you already use.
 3. Type edge://extensions in the address bar and open it.
@@ -133,7 +141,8 @@ Upgrading from older versions
   you move it, remove the Agent and load it again from the
   new location.
 
-Requirements: Python, PySide6, Microsoft Edge
+Requirements: Microsoft Edge (Python and PySide6 are also
+needed to run from source)
 Example: py Vanney.py
 
 The IP check uses ipwho.is first, falling back to GeoJS,
@@ -156,8 +165,17 @@ Vanney v1.7.1（Agent登録方式）
 名前は、フランス語でバルブ・水門を意味する vanne に -ey を
 付けた造語です。
 
+GitHubのReleasesページから Vanney-vX.Y.Z.zip をダウンロード
+して展開し、Vanneyフォルダの中の Vanney.exe を起動して
+ください。同じフォルダにある agent / sender フォルダは、
+下の手順でEdgeへ読み込みます。exeにはコード署名がないため、
+初回起動時にWindows SmartScreenの警告が出る場合があります。
+PythonとPySide6が入っていれば、ソースの Vanney.py を
+実行することもできます。
+
 初回設定（プロファイルごとに一度だけ）
-1. Vanney.py を実行します。
+1. Vanney.exe を起動します（ソースから動かす場合は
+   Vanney.py を実行します）。
 2. 登録したいEdgeプロファイルを開きます。
    以前から使っているプロファイルをそのまま使えます。
 3. アドレスバーに edge://extensions と入力して開きます。
@@ -288,7 +306,8 @@ v1.2.2から入れ替える場合
   しないでください。別の場所へ移した場合は、Agentを削除して
   新しい場所から読み込み直してください。
 
-必要なもの: Python, PySide6, Microsoft Edge
+必要なもの: Microsoft Edge（ソースから動かす場合は
+PythonとPySide6も必要です）
 実行例: py Vanney.py
 
 IP確認先は ipwho.is を第一候補とし、失敗したら GeoJS、ipinfo、

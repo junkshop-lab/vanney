@@ -11,7 +11,11 @@ from PySide6.QtWidgets import (
 )
 
 VERSION = '1.7.1'
-BASE = os.path.dirname(os.path.abspath(__file__))
+# 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
+# 通常実行時はスクリプトの隣にする。
+BASE = (os.path.dirname(os.path.abspath(sys.executable))
+        if getattr(sys, 'frozen', False)
+        else os.path.dirname(os.path.abspath(__file__)))
 PORT = 8765
 HISTORY_FILE = os.path.join(BASE, 'download-history.json')
 SETTINGS_FILE = os.path.join(BASE, 'settings.json')
