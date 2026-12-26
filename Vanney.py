@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.8.0'
+VERSION = '1.8.1'
 # 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
 # 通常実行時はスクリプトの隣にする。
 BASE = (os.path.dirname(os.path.abspath(sys.executable))
@@ -1237,8 +1237,8 @@ class Window(QWidget):
         row.addWidget(ip_label)
         # ボタン欄の見出しは出さない。幅だけ確保して列をそろえる。
         spacer = QWidget()
-        spacer.setFixedWidth(58 + 44 + 84 + 84 + 24 if LANG == 'en'
-                             else 54 + 54 + 84 + 84 + 24)
+        spacer.setFixedWidth(58 + 44 + 84 + 16 if LANG == 'en'
+                             else 54 + 54 + 84 + 16)
         row.addWidget(spacer)
         return frame
 
@@ -1297,15 +1297,15 @@ class Window(QWidget):
                 button.setFixedWidth(54)
             mapping.setFixedWidth(84)
             unregister.setFixedWidth(84)
-        # 対応付けボタンが無い行でも、後ろのボタンの頭がずれないよう
-        # 非表示時も場所を確保する。
-        mapping_policy = mapping.sizePolicy()
-        mapping_policy.setRetainSizeWhenHidden(True)
-        mapping.setSizePolicy(mapping_policy)
-        unregister_policy = unregister.sizePolicy()
-        unregister_policy.setRetainSizeWhenHidden(True)
-        unregister.setSizePolicy(unregister_policy)
-        for widget in (dot, name, ext_box, state, address, front, ip_button, mapping, unregister):
+        # 「登録」と「登録解除」は同じ枠で切り替える。
+        reg_box = QWidget()
+        reg_box.setFixedWidth(84)
+        reg_layout = QHBoxLayout(reg_box)
+        reg_layout.setContentsMargins(0, 0, 0, 0)
+        reg_layout.setSpacing(0)
+        reg_layout.addWidget(mapping)
+        reg_layout.addWidget(unregister)
+        for widget in (dot, name, ext_box, state, address, front, ip_button, reg_box):
             row.addWidget(widget)
         return {'frame': frame, 'dot': dot, 'name': name, 'state': state,
                 'address': address, 'front': front, 'ip': ip_button,
