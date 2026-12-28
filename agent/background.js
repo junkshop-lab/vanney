@@ -10,21 +10,42 @@ const SOURCES = [
 let agentId = '';
 let enabled = true;
 let loopsStarted = false;
-let polling = false;
 let lastExtensionsSignature = '';
+// Service Worker起床直後にagentIdが空のまま報告しないよう、
+// ID読み込みは1つのPromiseにまとめ、全員がそれを待つ。
+let identityPromise = null;
+// 進行中のコマンド取得。解除・再登録時に旧fetchを止めるため保持する。
+let pollState = null;
 
-async function loadIdentity() {
-  const saved = await chrome.storage.local.get(['agentId', 'enabled']);
-  agentId = saved.agentId || crypto.randomUUID();
-  enabled = saved.enabled !== false;
-  await chrome.storage.local.set({agentId, enabled});
-  return {agentId, enabled};
+function loadIdentity() {
+  if (!identityPromise) {
+    identityPromise = (async () => {
+      const saved = await chrome.storage.local.get(['agentId', 'enabled']);
+      agentId = saved.agentId || crypto.randomUUID();
+      enabled = saved.enabled !== false;
+      await chrome.storage.local.set({agentId, enabled});
+      return {agentId, enabled};
+    })();
+  }
+  return identityPromise;
+}
+
+function stopPolling() {
+  if (pollState) {
+    pollState.controller.abort();
+    pollState = null;
+  }
 }
 
 async function setEnabled(value, newIdentity = false) {
+  await loadIdentity();
+  // 旧ID向けのコマンド取得を止め、古いfetchが新状態で
+  // コマンドを受け取って実行する隙間をなくす。
+  stopPolling();
   enabled = value;
   if (newIdentity) agentId = crypto.randomUUID();
   await chrome.storage.local.set({agentId, enabled});
+  identityPromise = Promise.resolve({agentId, enabled});
   if (enabled) startLoops();
 }
 
@@ -45,6 +66,7 @@ async function lookup() {
 }
 
 async function post(data) {
+  await loadIdentity();
   if (!enabled || BROWSER !== 'edge') return null;
   const response = await fetch(BASE_URL + '/events', {
     method: 'POST',
@@ -150,6 +172,7 @@ if (chrome.management) {
 }
 
 async function reportIp() {
+  await loadIdentity();
   if (!enabled || BROWSER !== 'edge') return;
   try {
     const found = await lookup();
@@ -169,7 +192,9 @@ function basename(path) {
 }
 
 async function reportDownload(item) {
-  if (!item || !enabled || BROWSER !== 'edge') return;
+  if (!item) return;
+  await loadIdentity();
+  if (!enabled || BROWSER !== 'edge') return;
   const startedAt = item.startTime ? Date.parse(item.startTime) / 1000 : Date.now() / 1000;
   const endedAt = item.endTime ? Date.parse(item.endTime) / 1000 : null;
   try {
@@ -194,6 +219,7 @@ async function reportDownload(item) {
 }
 
 async function reportActiveDownloads() {
+  await loadIdentity();
   if (!enabled || BROWSER !== 'edge') return;
   try {
     const items = await chrome.downloads.search({state: 'in_progress'});
@@ -204,6 +230,7 @@ async function reportActiveDownloads() {
 }
 
 async function reportWindows() {
+  await loadIdentity();
   if (!enabled || BROWSER !== 'edge') return;
   try {
     const windows = await chrome.windows.getAll({windowTypes: ['normal']});
@@ -296,20 +323,30 @@ async function rememberJobTab(jobId, tabId) {
 
 async function focusJobTab(command) {
   const saved = await chrome.storage.local.get(['jobTabs']);
-  const tabId = (saved.jobTabs || {})[command.job_id];
+  const jobTabs = saved.jobTabs || {};
+  const tabId = jobTabs[command.job_id];
   if (tabId !== undefined) {
     try {
       const tab = await chrome.tabs.get(tabId);
       await chrome.tabs.update(tab.id, {active: true});
       await focusWindow(tab.windowId);
       return;
-    } catch (_) {}
+    } catch (_) {
+      delete jobTabs[command.job_id];
+      await chrome.storage.local.set({jobTabs});
+    }
   }
-  await openOrFocus(command.url, command.url);
+  // 閉じられたタブは開き直さない（「前面」は表示操作であって
+  // ページ再訪ではない）。窓だけ前面に出し、本体へ知らせる。
+  await focusExistingWindow();
+  await post({type: 'tab_closed', job_id: command.job_id});
 }
 
-async function handleCommand(command) {
+async function handleCommand(command, expectedAgentId) {
   if (!command) return;
+  await loadIdentity();
+  // 解除・再登録を挟んだ旧ID向けコマンドは実行しない。
+  if (expectedAgentId && expectedAgentId !== agentId) return;
   if (command.type === 'disable') {
     await setEnabled(false);
     return;
@@ -341,24 +378,38 @@ async function handleCommand(command) {
 }
 
 async function pollCommands() {
-  if (polling) return;
-  polling = true;
-  while (enabled && BROWSER === 'edge') {
-    try {
-      const response = await fetch(
-        BASE_URL + '/commands?agent_id=' + encodeURIComponent(agentId) +
-        '&browser=' + BROWSER,
-        {cache: 'no-store'});
-      if (!response.ok) throw new Error(chrome.i18n.getMessage('vanneyStatus', [String(response.status)]));
-      const data = await response.json();
-      if (data.command) await handleCommand(data.command);
-      await reportActiveDownloads();
-    } catch (error) {
-      console.warn('command poll failed', error);
-      await new Promise(resolve => setTimeout(resolve, 3000));
+  await loadIdentity();
+  if (BROWSER !== 'edge' || !enabled) return;
+  if (pollState && pollState.agentId === agentId) return;
+  stopPolling();
+  const state = {agentId, controller: new AbortController()};
+  pollState = state;
+  try {
+    while (pollState === state && enabled && agentId === state.agentId
+           && BROWSER === 'edge') {
+      try {
+        const response = await fetch(
+          BASE_URL + '/commands?agent_id=' +
+          encodeURIComponent(state.agentId) + '&browser=' + BROWSER,
+          {cache: 'no-store', signal: state.controller.signal});
+        if (!response.ok) throw new Error(chrome.i18n.getMessage('vanneyStatus', [String(response.status)]));
+        const data = await response.json();
+        // 解除・再登録で状態が変わっていたら、旧ID向けの
+        // コマンドは実行せずに抜ける。
+        if (pollState !== state || agentId !== state.agentId) break;
+        if (data.command) await handleCommand(data.command, state.agentId);
+        if (pollState !== state || agentId !== state.agentId) break;
+        await reportActiveDownloads();
+      } catch (error) {
+        if (error && error.name === 'AbortError') break;
+        if (pollState !== state) break;
+        console.warn('command poll failed', error);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
     }
+  } finally {
+    if (pollState === state) pollState = null;
   }
-  polling = false;
 }
 
 function startLoops() {
@@ -386,6 +437,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       await setEnabled(true, true);
       sendResponse({agentId, enabled, browser: BROWSER});
     } else if (message.type === 'unregister') {
+      // 本体へ解除を通知してからローカルを止める。本体が起動して
+      // いなければ通知は失敗するが、ローカル解除だけでよい。
+      try {
+        await post({type: 'unregister'});
+      } catch (_) {}
       await setEnabled(false);
       sendResponse({agentId, enabled, browser: BROWSER});
     }
@@ -395,13 +451,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(async () => {
   await loadIdentity();
+  await ensureIpAlarm();
   startLoops();
 });
 chrome.runtime.onStartup.addListener(async () => {
   await loadIdentity();
   startLoops();
 });
-chrome.alarms.create('ip-check', {periodInMinutes: 5});
+async function ensureIpAlarm() {
+  // Service Workerが起きるたびにタイマーを作り直さない。
+  const existing = await chrome.alarms.get('ip-check').catch(() => null);
+  if (!existing) {
+    chrome.alarms.create('ip-check', {periodInMinutes: 5});
+  }
+}
+ensureIpAlarm();
 chrome.alarms.onAlarm.addListener(async () => {
   await loadIdentity();
   if (enabled) {

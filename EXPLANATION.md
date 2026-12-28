@@ -52,13 +52,15 @@ In Vanney, select a URL in the queue, specify a free profile, and press the Star
 
 When a download starts, Vanney shows a progress bar and percentage, speed, remaining time, and expected finish. A failed URL can be returned to unprocessed and retried in another profile. Even if you quit Vanney while downloads are running, the downloads in each browser do not stop.
 
-At the top of the Vanney window, the Global IP as seen from the main app is shown. If a profile's exit IP matches the Global IP, a yellow dot appears. It is a sign that traffic is going out with your plain address, not through a VPN. If it does not match, the dot is green. If a download stops or fails, the dot turns red.
+At the top of the Vanney window, the Global IP as seen from the main app is shown. The dot on a profile row shows only the network state. If a profile's exit IP matches the Global IP, the dot is yellow: traffic is going out with your plain address, not through a VPN. If it does not match, the dot is green. If the exit IP changes during a download, the dot turns orange and stays orange after a failure, so you can tell whether the IP change may have caused it. If the exit IP cannot be checked at all, the dot is red. An offline profile shows no IP, because its current address is unknown. The dot on a URL row shows the job state instead: red for a failed download, orange for a cancelled one.
 
 Pressing the "Front" button brings that profile's browser to the front. While processing, the opened page is shown; while downloading, the download tab is shown. If the screen being processed changes, for example due to a redirect, the "Front" button on that row blinks to let you know. Pressing it brings the screen up and stops the blinking.
 
 "Cancel" and deleting an unprocessed URL ask for confirmation first, so a stray click does not lose a URL. Deleting a finished URL needs no confirmation. (v1.6.1)
 
-Column widths in the URL list can be changed by dragging the header borders. They are remembered for the next start. Double-click a header to return to the default widths. The Actions column cannot be made so narrow that its buttons no longer fit. (v1.6.2)
+In the URL list, only the URL and Progress columns can be resized by dragging their header borders; the other columns are fixed width, and the Actions column always reserves room for the largest set of buttons. The URL and Progress widths are remembered for the next start. Double-click a header to return to the default widths.
+
+To keep Edge's memory use down when many profiles are open, turn on Efficiency mode and set sleeping tabs to sleep after a short time (tabs that are downloading do not sleep, so Vanney's monitoring is not affected), turn off background running and Startup boost so Edge does not stay resident after its windows are closed, keep each download profile's extensions to the minimum (the Agent and a VPN extension), and turn off Edge features you do not use, such as the sidebar or shopping.
 
 Next to the profile name in the browser row, the icons of the extensions enabled in that profile are shown, up to 3, with the rest shown as "+N". Hovering shows the names. If a profile has only a VPN extension besides the Agent, you can tell at a glance which VPN that profile uses. For this, the Agent reads the list and icons of the other extensions enabled in the same profile. This is read-only: Vanney never operates other extensions (it does not enable, disable, or remove them). A hidden offscreen page is used only to convert the icons to images. The Sender is unchanged. (v1.7.0)
 
@@ -141,13 +143,15 @@ Vanneyで、キューに入っているURLを選んで、空いているプロ�
 
 ダウンロードが始まると、進捗の棒グラフとパーセント、速度、残り時間、終了予定がVanneyに表示されます。失敗したURLは未処理に戻して、別のプロファイルで処理し直すことができます。DL実行中にVanneyを終了しても、各ブラウザのDLは終了しません。
 
-Vanneyの画面上部には、本体から見たGlobal IPが表示されます。プロファイルの出口IPがGlobal IPと一致すると、黄色のポッチが付きます。VPNを通っていない、素のアドレスで出ているという目印です。一致しなければ緑のポッチです。ダウンロードが止まったり失敗したりすると、赤いポッチになります。
+Vanneyの画面上部には、本体から見たGlobal IPが表示されます。プロファイル行のポッチはネットワーク状態だけを表します。プロファイルの出口IPがGlobal IPと一致すると黄色のポッチが付きます。VPNを通っていない、素のアドレスで出ているという目印です。一致しなければ緑です。ダウンロード中に出口IPが変わるとオレンジになり、失敗後も残るので、IP変化が原因かどうか切り分けられます。出口IPを確認できないときは赤です。未接続のプロファイルは現在のIPが分からないため、IP欄は空欄になります。URL行のポッチは仕事の状態を表し、失敗すると赤、中止するとオレンジです。
 
 「前面」ボタンを押すと、そのプロファイルのブラウザが前面に出ます。処理中なら開いたページ、DL中ならダウンロードのタブが表示されます。処理中の画面がリダイレクトなどで変わると、その行の「前面」ボタンが点滅して知らせます。押すと画面が出て点滅が止まります。
 
 「中止」と未処理URLの「削除」は、押すと確認ダイアログが出ます。誤って押してもURLは消えません。完了したURLの削除は確認なしで消えます（v1.6.1）。
 
-URL一覧の欄の幅は、見出しの境界をドラッグして変えられます。幅は保存され、次回起動でも保たれます。見出しをダブルクリックすると初期の幅に戻ります。操作欄はボタンが収まらなくなるほど狭くはできません（v1.6.2）。
+URL一覧で幅を変えられるのはURL欄と進捗欄だけです。見出しの境界をドラッグして変え、幅は保存されて次回起動でも保たれます。他の欄は固定幅で、操作欄はボタンが一番多い状態の幅を常時確保します。見出しをダブルクリックすると初期の幅に戻ります。
+
+プロファイルをたくさん開くときは、Edgeのメモリを抑える設定が効きます。効率モードをオンにしてスリープタブが寝るまでの時間を短くする（ダウンロード中のタブは寝ないため、Vanneyの監視には影響しません）、バックグラウンド実行とスタートアップブーストをオフにして窓を閉じた後にEdgeを残さない、ダウンロード用プロファイルの拡張機能は最小限（AgentとVPNだけ）にする、サイドバーやショッピングなど使わない機能を切る、といったあたりです。
 
 ブラウザ行のプロファイル名の横には、そのプロファイルで有効な拡張機能のアイコンが出ます。最大3個までで、残りは「+N」と表示し、名前はツールチップで確認できます。Agentの他にVPN拡張機能だけを入れているプロファイルなら、どのVPNを使っているかが一目で分かります。このためAgentは、同じプロファイルで有効な他の拡張機能の一覧とアイコンを読み取ります。読み取りだけで、Vanneyが他の拡張機能を操作（有効化・無効化・削除）することはありません。アイコンを画像へ変換するためだけに、非表示ページ（offscreen）を使います。Senderは変更ありません（v1.7.0）。
 

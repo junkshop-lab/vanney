@@ -1,4 +1,4 @@
-Vanney v1.8.1 (Agent registration)
+Vanney v1.9.0 (Agent registration)
 
 A management tool for using several browser profiles side by
 side to download files in parallel.
@@ -68,12 +68,20 @@ Usage
 - The top of the window shows the Global IP (IPv4 / IPv6) as
   seen from Vanney itself, checked at startup and every
   5 minutes.
-- The dot has the same color on the browser row and the URL
-  row: yellow when the exit IP matches the Global IP, green
-  when it does not, and red when a download stops or fails.
-  The yellow dot's tooltip says "This is the global address."
-  A red row can be returned to unprocessed with "Hold" and
-  retried in another browser.
+- The dot on a profile row shows only the network state:
+  green when normal, yellow when the exit IP matches the
+  Global IP (tooltip: "This is the global address."), orange
+  when the exit IP changed during a download, and red when
+  the exit IP cannot be checked at all. An offline profile
+  shows no IP, because its current address is unknown.
+  The orange dot stays after a failure, so you can tell
+  whether an IP change may have caused it; it clears when
+  the next download starts in that profile.
+- The dot on a URL row shows the job state: red when the
+  download failed, orange when cancelled, and yellow while
+  processing or downloading through the Global IP. A failed
+  row can be returned to unprocessed with "Hold" and retried
+  in another browser.
 - Profile names are shown as they are in Edge. A browser that
   has not been matched yet shows a "Register" button.
 - "Unregister" unregisters the browser from Vanney. To register
@@ -101,11 +109,12 @@ Usage
 - "Cancel" and deleting an unprocessed URL ask for
   confirmation first, so a stray click does not lose a URL.
   Deleting a finished URL needs no confirmation.
-- Column widths in the URL list can be changed by dragging
-  the header borders. They are remembered for the next start.
-  Double-click a header to return to the default widths.
-  The Actions column cannot be made so narrow that its
-  buttons no longer fit. (v1.6.2)
+- In the URL list, only the URL and Progress columns can be
+  resized by dragging their header borders; the other columns
+  are fixed width, and the Actions column always reserves
+  room for the largest set of buttons. The URL and Progress
+  widths are remembered for the next start. Double-click a
+  header to return to the default widths.
 - Download history and completed URLs are kept for the last
   day only.
 - Vanney does not pause or resume downloads.
@@ -119,6 +128,23 @@ Usage
   operates other extensions (it does not enable, disable,
   or remove them). A hidden offscreen page is used only to
   convert the icons to images. The Sender is unchanged.
+
+Keeping Edge memory use down (advice)
+- Turn on Efficiency mode in Edge settings, and set sleeping
+  tabs to sleep after a short time. Tabs that are
+  downloading do not sleep, so Vanney's monitoring is not
+  affected.
+- Turn off "continue running background extensions and apps
+  when Microsoft Edge is closed" and Startup boost, so Edge
+  does not stay resident after its windows are closed.
+- Keep the extensions in each download profile to the
+  minimum (the Agent and a VPN extension). Turn off Edge
+  features you do not use, such as the sidebar or shopping.
+
+Upgrading from v1.8.x
+- Overwrite Vanney.py and the contents of the agent folder,
+  and reload Vanney Agent in edge://extensions in each
+  profile. The Sender is unchanged.
 
 Upgrading from v1.5.0
 - Overwrite Vanney.py and the contents of the agent and sender
@@ -153,7 +179,7 @@ ipinfo and ipapi.co in that order.
 Japanese / 日本語
 ================================================================
 
-Vanney v1.8.1（Agent登録方式）
+Vanney v1.9.0（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。
@@ -217,10 +243,16 @@ URL送信専用プロファイル（任意）
 - 「IP」は出口IPと国を再確認します。Agentは5分ごとにも報告します。
 - 画面上部に、Vanney本体から見たGlobal IP（IPv4／IPv6）を表示します。
   起動時と5分ごとに照会します。
-- ポッチはブラウザ行とURL行で同じ色です。出口IPがGlobal IPと
-  一致すると黄色、一致しなければ緑、ダウンロードが止まる／
-  失敗すると赤です。黄色のツールチップは「Globalアドレスです。」
-  と表示します。赤の行は「保留」で未処理へ戻し、別のブラウザで
+- プロファイル行のポッチはネットワーク状態だけを表します。
+  正常なら緑、出口IPがGlobal IPと一致すると黄色（ツールチップは
+  「Globalアドレスです。」）、ダウンロード中に出口IPが変わると
+  オレンジ、出口IPを確認できないと赤です。未接続のプロファイルは
+  現在のIPが分からないため、IP欄は空欄になります。オレンジは
+  失敗後も残るので、IP変化が原因かどうか切り分けられます。
+  次にそのプロファイルでダウンロードが始まると消えます。
+- URL行のポッチは仕事の状態を表します。失敗すると赤、中止すると
+  オレンジ、処理中・DL中にGlobal IPで出ていると黄色です。
+  失敗した行は「保留」で未処理へ戻し、別のブラウザで
   リトライできます。
 - プロファイル名はEdge側の名前をそのまま表示します。対応付けが
   済んでいないブラウザには「登録」ボタンが出ます。
@@ -244,10 +276,10 @@ URL送信専用プロファイル（任意）
 - 「中止」と未処理URLの「削除」は、押すと確認ダイアログが
   出ます。誤って押してもURLは消えません。完了したURLの
   削除は確認なしで消えます（v1.6.1）。
-- URL一覧の欄の幅は、見出しの境界をドラッグして変えられます。
-  幅は保存され、次回起動でも保たれます。見出しをダブルクリック
-  すると初期の幅に戻ります。操作欄はボタンが収まらなくなるほど
-  狭くはできません（v1.6.2）。
+- URL一覧で幅を変えられるのはURL欄と進捗欄だけです。見出しの
+  境界をドラッグして変え、幅は保存されて次回起動でも保たれます。
+  他の欄は固定幅で、操作欄はボタンが一番多い状態の幅を常時
+  確保します。見出しをダブルクリックすると初期の幅に戻ります。
 - ダウンロード履歴と完了したURLは直近1日分だけ残します。
 - 一時停止・再開はしません。
 - Vanneyから渡していないダウンロードも、登録済みブラウザで始まれば
@@ -260,6 +292,22 @@ URL送信専用プロファイル（任意）
   他の拡張機能を操作（有効化・無効化・削除）することは
   ありません。アイコンを画像へ変換するためだけに、非表示
   ページ（offscreen）を使います。Senderは変更ありません。
+
+Edgeのメモリを抑える設定（アドバイス）
+- Edgeの設定で効率モードをオンにし、スリープタブが寝るまでの
+  時間を短くしてください。ダウンロード中のタブは寝ないため、
+  Vanneyの監視には影響しません。
+- 「Microsoft Edge を閉じたときにバックグラウンド拡張機能と
+  アプリの実行を続ける」とスタートアップブーストをオフにすると、
+  窓を閉じた後にEdgeが残らなくなります。
+- ダウンロード用プロファイルの拡張機能は最小限（AgentとVPNだけ）
+  にし、サイドバーやショッピングなど使わない機能は切って
+  ください。
+
+v1.8.xから入れ替える場合
+- Vanney.py と agent フォルダの中身を上書きし、各プロファイルの
+  edge://extensions で Vanney Agent を再読み込みしてください。
+  Senderは変更ありません。
 
 v1.5.0から入れ替える場合
 - Vanney.py と agent / sender フォルダの中身を上書きし、各

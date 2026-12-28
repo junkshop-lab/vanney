@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
 )
 
-VERSION = '1.8.1'
+VERSION = '1.9.0'
 # 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
 # 通常実行時はスクリプトの隣にする。
 BASE = (os.path.dirname(os.path.abspath(sys.executable))
@@ -88,6 +88,16 @@ STRINGS = {
               'another browser.'},
     'alert_yellow': {'ja': 'Globalアドレスです。',
                      'en': 'This is your global address.'},
+    'alert_orange': {
+        'ja': 'ダウンロード中に出口IPが変わりました。\n'
+              '失敗した場合は、これが原因の可能性があります。',
+        'en': 'The exit IP changed during the download.\n'
+              'If it failed, this may be the cause.'},
+    'alert_network': {
+        'ja': '出口IPを確認できません。\n'
+              'ネットワーク接続を確認してください。',
+        'en': 'Could not check the exit IP.\n'
+              'Check the network connection.'},
     'profile_name_tip': {'ja': 'Edgeのプロファイル名',
                          'en': 'Edge profile name'},
     'extensions_tip': {'ja': '有効な拡張機能: {names}',
@@ -184,6 +194,12 @@ STRINGS = {
                        'en': 'The exit IP of {name} changed.'},
     'msg_ip_confirmed': {'ja': '{name} のIPを確認しました。',
                          'en': 'Checked the IP of {name}.'},
+    'msg_ip_changed_during_download': {
+        'ja': '{name} の出口IPがダウンロード中に変わりました。',
+        'en': 'The exit IP of {name} changed during the download.'},
+    'msg_tab_closed': {
+        'ja': '{name} のURLタブは閉じられています。',
+        'en': 'The URL tab in {name} is closed.'},
     'msg_opened_waiting': {'ja': '{name} でURLを開きました。操作待ちです。',
                            'en': 'Opened the URL in {name}. Waiting for action.'},
     'msg_open_failed': {'ja': 'URLを開けませんでした: {error}',
@@ -431,6 +447,11 @@ class Store:
             settings = {}
         for agent in settings.get('agents') or []:
             if isinstance(agent, dict) and AGENT_ID_RE.match(str(agent.get('id', ''))):
+                # v1.8.xまでは失敗でプロファイルを赤くしていた。
+                # プロファイルの色はネットワーク状態だけを表すため、
+                # 旧い赤は読み込み時に捨てる。
+                if agent.get('ip_alert') == 'red':
+                    agent['ip_alert'] = ''
                 self.agents[agent['id']] = agent
         self.jobs = [job for job in settings.get('jobs') or []
                      if isinstance(job, dict) and job.get('id') and job.get('url')]
@@ -521,6 +542,8 @@ class Store:
                     'ip_alert': '',
                     'ip_alert_ip': '',
                     'ip_alert_at': 0,
+                    'dl_start_ip': '',
+                    'ip_changed_during_dl': False,
                 }
                 self.next_agent_number += 1
                 self.agents[agent_id] = agent
@@ -577,15 +600,33 @@ def valid_agent_id(value):
     return value if AGENT_ID_RE.match(value) else ''
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # Agentがブラウザ終了・再読み込み等で接続を切っただけの
+        # 場合は、トレースバックを出さず静かに捨てる。
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError,
+                            BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
-        self.send_response(status)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header('Content-Type',
+                             'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError,
+                BrokenPipeError):
+            pass
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -629,7 +670,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({'ok': False, 'error': 'invalid request'}, 400)
             return
         try:
-            data = json.loads(self.rfile.read(length) or b'{}')
+            raw = self.rfile.read(length)
+        except (ConnectionAbortedError, ConnectionResetError,
+                BrokenPipeError):
+            return
+        try:
+            data = json.loads(raw or b'{}')
         except Exception:
             data = {}
         if not isinstance(data, dict):
@@ -657,6 +703,16 @@ class Handler(BaseHTTPRequestHandler):
         agent_id = valid_agent_id(data.get('agent_id'))
         if not agent_id:
             self.send_json({'ok': False, 'error': 'unknown agent'}, 400)
+            return
+        if data.get('type') == 'unregister':
+            # Agentポップアップからの登録解除通知。未登録のIDを
+            # ここで新規登録してしまわないよう、登録処理より前に扱う。
+            with store.lock:
+                known = agent_id in store.agents
+            if known:
+                signals.event.emit({'type': 'agent_unregistered',
+                                    'agent_id': agent_id})
+            self.send_json({'ok': True})
             return
         agent, created = store.register_agent(agent_id)
         if agent is None:
@@ -929,8 +985,13 @@ class Window(QWidget):
         header = self.table.horizontalHeader()
         self._applying_widths = False
         self._table_viewport_width = None
+        # 可変幅はURLと進捗のみ。他は固定幅とし、ボタン欄は
+        # ボタンが一番多い状態の幅を常時予約する。
         for column in range(6):
-            header.setSectionResizeMode(column, QHeaderView.Interactive)
+            header.setSectionResizeMode(
+                column,
+                QHeaderView.Interactive if column in (0, 3)
+                else QHeaderView.Fixed)
         self.apply_column_widths(self.initial_column_widths())
         header.sectionResized.connect(self.on_section_resized)
         header.sectionDoubleClicked.connect(self.reset_column_widths)
@@ -990,10 +1051,16 @@ class Window(QWidget):
         return widths
 
     def initial_column_widths(self):
+        widths = self.default_column_widths()
         if store.column_widths:
+            # 保存値からは可変欄（URL・進捗）だけを引き継ぐ。
+            # 固定欄は言語ごとの既定幅にそろえる（v1.6.2の全欄
+            # ドラッグで変えた固定欄の幅は引き継がない）。
             mins = self.column_min_widths()
-            return [max(w, m) for w, m in zip(store.column_widths, mins)]
-        return self.default_column_widths()
+            for column in (0, 3):
+                widths[column] = max(store.column_widths[column],
+                                     mins[column])
+        return widths
 
     def apply_column_widths(self, widths):
         self._applying_widths = True
@@ -1009,19 +1076,25 @@ class Window(QWidget):
     def on_section_resized(self, column, old_width, new_width):
         if self._applying_widths:
             return
+        if column not in (0, 3):
+            # 固定欄はドラッグで変えられない（原則の二重防御）。
+            widths = self.current_column_widths()
+            widths[column] = old_width
+            self.apply_column_widths(widths)
+            return
         minimum = self.column_min_widths()[column]
         if new_width < minimum:
             self.apply_column_widths(
                 [minimum if c == column else w
                  for c, w in enumerate(self.current_column_widths())])
             new_width = minimum
-        if column != 0:
-            # URL欄で吸収して、表全体の幅を保つ
-            widths = self.current_column_widths()
-            absorbed = widths[0] - (new_width - old_width)
-            if absorbed >= self.column_min_widths()[0]:
-                widths[0] = absorbed
-                self.apply_column_widths(widths)
+        # URLと進捗で増減を吸収し合い、表全体の幅を保つ。
+        other = 3 if column == 0 else 0
+        widths = self.current_column_widths()
+        absorbed = widths[other] - (new_width - old_width)
+        if absorbed >= self.column_min_widths()[other]:
+            widths[other] = absorbed
+            self.apply_column_widths(widths)
         store.column_widths = self.current_column_widths()
         store.dirty = True
         store.save_settings()
@@ -1088,17 +1161,18 @@ class Window(QWidget):
         self.add_button.setText(tr('add'))
         self.clear_button.setText(tr('clear_finished'))
         self.table.setHorizontalHeaderLabels(self.table_headers())
+        # 固定欄は新しい言語の既定幅にそろえ、可変欄（URL・進捗）
+        # の幅は保つ。進捗が新しい最小幅に足りなければ広げる。
+        widths = self.default_column_widths()
+        current = self.current_column_widths()
+        widths[3] = max(current[3], self.column_min_widths()[3])
+        # 表全体の幅は保ち、固定欄の増減はURL欄で吸収する。
+        widths[0] = max(self.column_min_widths()[0],
+                        sum(current) - sum(widths[1:]))
+        self.apply_column_widths(widths)
         if store.column_widths:
-            # ユーザーが変えた幅は保つ。新しい言語の最小幅に
-            # 足りない欄だけ、ボタン等が収まるよう広げる。
-            widths = [max(w, m) for w, m in
-                      zip(self.current_column_widths(),
-                          self.column_min_widths())]
-            self.apply_column_widths(widths)
             store.column_widths = widths
             store.save_settings()
-        else:
-            self.apply_column_widths(self.default_column_widths())
         self.render_global_ip()
         self.message.setText(tr('guidance'))
         self.refresh_browsers(force=True)
@@ -1187,10 +1261,18 @@ class Window(QWidget):
         return bool(ip) and normalize_ip(ip) in self.global_ips
 
     def agent_alert(self, agent):
-        if agent.get('ip_alert') == 'red':
+        # プロファイルのポッチはネットワーク状態だけを表す。
+        # ダウンロードの失敗では色を変えない（それはURL行の赤）。
+        # 優先順位: 赤（IP確認不可）> 黄（Global一致）
+        #           > オレンジ（DL中にIP変化）
+        if not store.is_connected(agent['id']):
+            return ''
+        if agent.get('ip_error'):
             return 'red'
         if self.is_global_ip(agent.get('ip')):
             return 'yellow'
+        if agent.get('ip_changed_during_dl'):
+            return 'orange'
         return ''
 
     def refresh_browsers(self, force=False):
@@ -1313,8 +1395,12 @@ class Window(QWidget):
                 'ext_layout': ext_layout, 'ext_signature': None}
 
     def ip_alert_tooltip(self, level, job_status=''):
+        # URL行の赤は失敗、プロファイル行の赤はネットワーク致命時。
+        # 呼び出し側は job_status の有無で区別する。
         if level == 'red':
-            return tr('alert_red')
+            return tr('alert_red') if job_status else tr('alert_network')
+        if level == 'orange':
+            return tr('alert_orange')
         return tr('alert_yellow')
 
     def update_browser_widget(self, agent):
@@ -1326,7 +1412,8 @@ class Window(QWidget):
                   'downloading': '#22C55E', 'offline': '#475569'}
         alert = self.agent_alert(agent)
         if alert:
-            dot_color = {'yellow': '#FACC15', 'red': '#EF4444'}[alert]
+            dot_color = {'yellow': '#FACC15', 'orange': '#F97316',
+                         'red': '#EF4444'}[alert]
         elif agent.get('ip') and state != 'offline':
             dot_color = '#22C55E'
         else:
@@ -1347,12 +1434,16 @@ class Window(QWidget):
         widgets['unregister'].setVisible(bool(agent.get('profile_dir')))
         self.update_extension_icons(agent, widgets)
         widgets['state'].setText(tr('state_' + state))
-        if agent.get('ip'):
+        if state == 'offline':
+            # 未接続では現在のIPは分からない。古い値を現在値の
+            # ように見せないため空欄にする。
+            address = ''
+        elif agent.get('ip_error'):
+            address = tr('ip_check_failed')
+        elif agent.get('ip'):
             address = agent['ip']
             if agent.get('country'):
                 address += f" · {agent['country']}"
-        elif agent.get('ip_error'):
-            address = tr('ip_check_failed')
         else:
             address = tr('ip_unchecked')
         widgets['address'].setText(address)
@@ -1525,6 +1616,11 @@ class Window(QWidget):
             self, 'Vanney', tr('unregister_confirm', name=name))
         if answer != QMessageBox.Yes:
             return
+        self.remove_agent(agent_id)
+
+    def remove_agent(self, agent_id):
+        # 本体の「登録解除」とAgentポップアップからの解除通知で共通。
+        name = self.agent_name(agent_id)
         for job in self.jobs_for_agent(agent_id, {'processing', 'downloading'}):
             job['status'] = 'unprocessed'
             job['agent_id'] = ''
@@ -1584,10 +1680,30 @@ class Window(QWidget):
         self.refresh_jobs(force=True)
         self.message.setText(tr('msg_urls_added', n=added))
 
+    def clear_ip_changed_latch(self, agent_id):
+        # オレンジ保持の解除。対象プロファイルに、IP変化を記録した
+        # 仕事が残っていなければラッチを下ろす。
+        if not agent_id:
+            return
+        if any(job.get('agent_id') == agent_id
+               and job.get('ip_changed_during_dl')
+               for job in store.jobs):
+            return
+        with store.lock:
+            agent = store.agents.get(agent_id)
+            if agent and agent.get('ip_changed_during_dl'):
+                agent['ip_changed_during_dl'] = False
+                store.dirty = True
+
     def clear_finished_jobs(self):
         before = len(store.jobs)
+        removed_agents = {job.get('agent_id') for job in store.jobs
+                          if job.get('status') in
+                          ('completed', 'cancelled', 'failed')}
         store.jobs = [job for job in store.jobs
                       if job.get('status') not in ('completed', 'cancelled', 'failed')]
+        for agent_id in removed_agents:
+            self.clear_ip_changed_latch(agent_id)
         if len(store.jobs) != before:
             store.dirty = True
             store.save_settings()
@@ -1770,8 +1886,8 @@ class Window(QWidget):
                 continue
             status = job.get('status')
             widgets['status'].setText(status_label(status))
-            alert = job.get('ip_alert') if job.get('ip_alert') == 'red' else ''
-            if not alert and status in ('processing', 'downloading', 'completed'):
+            alert = ''
+            if status in ('processing', 'downloading', 'completed'):
                 with store.lock:
                     job_agent = store.agents.get(job.get('agent_id')) or {}
                 if self.is_global_ip(job_agent.get('ip')):
@@ -1882,6 +1998,9 @@ class Window(QWidget):
         job['filename'] = ''
         job['current_url'] = job['url']
         job['attention'] = False
+        job['dl_start_ip'] = ''
+        job['ip_changed_during_dl'] = False
+        job['ip_alert'] = ''
         store.dirty = True
         store.save_settings()
         allow_foreground()
@@ -1924,14 +2043,9 @@ class Window(QWidget):
         job['download_key'] = ''
         job['filename'] = ''
         job['ip_alert'] = ''
-        if previous_agent_id and not any(
-                other.get('agent_id') == previous_agent_id
-                and other.get('ip_alert')
-                for other in store.jobs):
-            with store.lock:
-                agent = store.agents.get(previous_agent_id)
-                if agent and agent.get('ip_alert') == 'red':
-                    agent['ip_alert'] = ''
+        job['ip_changed_during_dl'] = False
+        job['dl_start_ip'] = ''
+        self.clear_ip_changed_latch(previous_agent_id)
         store.dirty = True
         store.save_settings()
         self.refresh_browsers()
@@ -1976,7 +2090,9 @@ class Window(QWidget):
                 tr('delete_confirm', target=self.job_target_label(job)))
             if answer != QMessageBox.Yes:
                 return
+        removed_agent_id = job.get('agent_id', '')
         store.jobs = [job for job in store.jobs if job.get('id') != job_id]
+        self.clear_ip_changed_latch(removed_agent_id)
         store.dirty = True
         store.save_settings()
         self.refresh_jobs(force=True)
@@ -1996,6 +2112,16 @@ class Window(QWidget):
             if agent_id not in self.profile_prompt_queue:
                 self.profile_prompt_queue.append(agent_id)
             QTimer.singleShot(100, self.prompt_next_profile)
+            return
+        if event_type == 'agent_unregistered':
+            # Agentポップアップから解除された。本体の登録解除と同じ
+            # 後始末（仕事を未処理へ戻し、旧IDをブロック）をする。
+            if agent_id in store.agents:
+                self.remove_agent(agent_id)
+            return
+        if event_type == 'tab_closed':
+            self.message.setText(tr(
+                'msg_tab_closed', name=self.agent_name(agent_id)))
             return
         if event_type == 'extensions':
             cleaned = []
@@ -2033,6 +2159,7 @@ class Window(QWidget):
             return
         if event_type == 'ip':
             changed = False
+            changed_during_dl = False
             acknowledged = False
             with store.lock:
                 agent = store.agents.get(agent_id)
@@ -2041,9 +2168,10 @@ class Window(QWidget):
                         agent['ip_error'] = str(data['error'])
                         agent['ip_ack_pending'] = False
                     else:
-                        old_ip = agent.get('ip') or ''
+                        old_ip = normalize_ip(agent.get('ip') or '')
                         new_ip = data.get('ip', '')
-                        changed = bool(old_ip and new_ip and old_ip != new_ip)
+                        changed = bool(old_ip and new_ip
+                                       and old_ip != normalize_ip(new_ip))
                         if agent.get('ip_ack_pending'):
                             acknowledged = True
                             agent['ip_ack_pending'] = False
@@ -2053,9 +2181,31 @@ class Window(QWidget):
                         agent['ip'] = new_ip
                         agent['country'] = data.get('country', '')
                         agent['ip_error'] = ''
+                        # DL中の仕事について、開始時の出口IPと比較する。
+                        # 変わっていたらプロファイルをオレンジにし、
+                        # 失敗後も原因切り分けのため保持する（解除は
+                        # 次のDL開始・保留・削除・完了などの掃除時）。
+                        for job in self.jobs_for_agent(
+                                agent_id, {'downloading'}):
+                            start_ip = normalize_ip(
+                                job.get('dl_start_ip') or '')
+                            if not start_ip:
+                                # 開始時にIP未確認だった場合は、
+                                # 最初の報告を開始時IPとして記録する。
+                                job['dl_start_ip'] = new_ip
+                            elif normalize_ip(new_ip) != start_ip:
+                                if not job.get('ip_changed_during_dl'):
+                                    changed_during_dl = True
+                                job['ip_changed_during_dl'] = True
+                                agent['ip_changed_during_dl'] = True
                     agent['ip_updated_at'] = time.time()
                     store.dirty = True
-            if changed:
+            if changed_during_dl:
+                self.message.setText(tr(
+                    'msg_ip_changed_during_download',
+                    name=self.agent_name(agent_id)))
+                self.refresh_jobs(force=True)
+            elif changed:
                 with store.lock:
                     current_ip = (store.agents.get(agent_id) or {}).get('ip', '')
                 if self.is_global_ip(current_ip):
@@ -2203,6 +2353,8 @@ class Window(QWidget):
                 'finished_at': 0,
                 'standalone': True,
                 'ip_alert': '',
+                'dl_start_ip': '',
+                'ip_changed_during_dl': False,
             }
             store.jobs.append(job)
             structural_change = True
@@ -2213,6 +2365,14 @@ class Window(QWidget):
                 if item['state'] == 'in_progress':
                     if job.get('status') != 'downloading':
                         structural_change = True
+                        # 新しいDLの開始。開始時の出口IPを記録し、
+                        # 前回のIP変化オレンジはここで解除する。
+                        with store.lock:
+                            agent = store.agents.get(agent_id) or {}
+                            job['dl_start_ip'] = agent.get('ip') or ''
+                            if agent.get('ip_changed_during_dl'):
+                                agent['ip_changed_during_dl'] = False
+                        job['ip_changed_during_dl'] = False
                     job['status'] = 'downloading'
                 elif item['state'] == 'complete':
                     if job.get('status') != 'completed':
@@ -2224,12 +2384,10 @@ class Window(QWidget):
                         structural_change = True
                     job['status'] = 'failed'
                     job['finished_at'] = now
-                    job['ip_alert'] = 'red'
+                    job['ip_alert'] = ''
                     structural_change = True
-                    with store.lock:
-                        agent = store.agents.get(agent_id)
-                        if agent:
-                            agent['ip_alert'] = 'red'
+                    # プロファイルは失敗では赤くしない。IP変化が
+                    # あった場合はオレンジを保持し、原因切り分けに使う。
             store.dirty = True
 
         self.save_history()
@@ -2288,7 +2446,7 @@ if __name__ == '__main__':
     app.installEventFilter(tooltip_filter)
     window = Window()
     try:
-        server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+        server = Server(('127.0.0.1', PORT), Handler)
     except OSError as error:
         QMessageBox.critical(
             window, 'Vanney', tr('port_error', port=PORT, error=error))
