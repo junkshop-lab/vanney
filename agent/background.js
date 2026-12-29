@@ -49,17 +49,31 @@ async function setEnabled(value, newIdentity = false) {
   if (enabled) startLoops();
 }
 
+const LOOKUP_TIMEOUT_MS = 6000;
+
 async function lookup() {
   const errors = [];
   for (const source of SOURCES) {
+    // 照会先ごとに時間切れを設ける。応答が返らないまま止まると、
+    // 本体のIPボタンを押しても表示が変わらなくなってしまう。
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
     try {
-      const response = await fetch(source.url, {cache: 'no-store'});
+      const response = await fetch(source.url, {
+        cache: 'no-store', signal: controller.signal});
       if (!response.ok) throw new Error(chrome.i18n.getMessage('lookupStatus', [source.url + ' / ' + response.status]));
       const picked = source.pick(await response.json());
       if (picked && picked.ip) return picked;
       throw new Error(chrome.i18n.getMessage('lookupNoIp', [source.url]));
     } catch (error) {
-      errors.push(error.message);
+      if (error && error.name === 'AbortError') {
+        errors.push(chrome.i18n.getMessage('lookupTimeout', [source.url])
+                    || ('timeout: ' + source.url));
+      } else {
+        errors.push(error.message);
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
   throw new Error(errors.join(' / '));

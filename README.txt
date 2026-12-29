@@ -1,4 +1,4 @@
-Vanney v1.9.0 (Agent registration)
+Vanney v1.10.0 (Agent registration)
 
 A management tool for using several browser profiles side by
 side to download files in parallel.
@@ -28,10 +28,39 @@ First-time setup (once per profile)
 4. Turn on "Developer mode" on the left.
 5. Click "Load unpacked" and choose the agent folder.
 6. When Vanney Agent appears in the list and its switch is on,
-   a profile selection dialog appears in Vanney. Choose the
-   Edge profile you just installed the Agent into.
-7. From then on, the Edge profile name is shown as-is. Rename
+   the profile appears in Vanney under a temporary name
+   (Temp 1, Temp 2, ...), and a profile selection dialog
+   opens. Vanney first brings that browser to the front.
+   Check the profile name shown in the browser that came
+   forward, then choose that name from the list in the
+   dialog and press OK.
+7. The temporary name becomes the Edge profile name. From
+   then on, the Edge profile name is shown as-is. Rename
    it in Edge and Vanney follows.
+
+Registration in pictures (fictional data):
+1. vanney-register-step1-20261229.png - the profile appears
+   under a temporary name (Temp 3) with a "Register" button.
+2. vanney-register-step2-20261229.png - pressing Register
+   brings that browser to the front; check the profile name
+   at the top right (Vanney3).
+3. vanney-register-step3-20261229.png - choose that name
+   from the list in Vanney's dialog and press OK.
+4. vanney-register-step4-20261229.png - the temporary name
+   becomes the profile name (Vanney3) and the button
+   switches to "Unregister". Registration is complete.
+
+About registration: installing the Agent is what registers a
+profile. Vanney talks to each Agent by its ID, so the profile
+name is only a name tag for you to tell the rows apart; the
+Agent itself cannot read its own profile name. That is why
+you confirm the name once, by eye, in step 6. If you pick
+the wrong name, downloads still go to the right browser;
+only the displayed name is wrong (and it then follows the
+wrong profile's name if that profile is renamed in Edge).
+To fix it, press "Unregister" on that row, then register
+again from the Vanney Agent popup in that profile and
+repeat the check in step 6.
 8. Install VPN extensions in each profile as usual.
 
 Installing the Agent is what registers a profile with Vanney.
@@ -76,7 +105,12 @@ Usage
   shows no IP, because its current address is unknown.
   The orange dot stays after a failure, so you can tell
   whether an IP change may have caused it; it clears when
-  the next download starts in that profile.
+  the next download starts in that profile. When the IP
+  check fails, the IP column shows the kind of failure
+  (timeout / connection / bad response); hover to see the
+  detailed reason. Each lookup source times out after
+  6 seconds, so a stuck check ends as a timeout instead
+  of leaving the display unchanged.
 - The dot on a URL row shows the job state: red when the
   download failed, orange when cancelled, and yellow while
   processing or downloading through the Global IP. A failed
@@ -84,6 +118,16 @@ Usage
   in another browser.
 - Profile names are shown as they are in Edge. A browser that
   has not been matched yet shows a "Register" button.
+  Pressing it brings that browser to the front first; check
+  the profile name in the browser that came forward, then
+  choose that name from the list.
+- Drag a profile row by its dot or profile name to reorder
+  the registered profiles. The order is remembered, and the
+  assignment choices for unprocessed URLs follow the same
+  order. The choices contain only idle profiles; "Idle
+  available" / "No idle profile" is only the closed display,
+  not a choice. The currently chosen profile is highlighted
+  when the list opens.
 - "Unregister" unregisters the browser from Vanney. To register
   again, open the Vanney Agent icon at the top right of Edge
   and press "Register with Vanney".
@@ -119,10 +163,15 @@ Usage
   day only.
 - Vanney does not pause or resume downloads.
 - Downloads not handed over by Vanney also appear in the URL
-  list if they start in a registered browser.
+  list if they start in a registered profile, marked
+  "(External)" with the profile name and progress. They are
+  display-only (no Start / Hold / Cancel / Delete buttons)
+  and the row disappears when the download finishes.
 - The browser row shows the icons of the extensions enabled
   in that profile next to the profile name, up to 3, with
   the rest shown as "+N". Hover to see the names. (v1.7.0)
+  An offline profile shows no extension icons either, for
+  the same reason as the IP column.
   For this, the Agent reads the list and icons of the other
   extensions enabled in the same profile. Vanney never
   operates other extensions (it does not enable, disable,
@@ -140,6 +189,13 @@ Keeping Edge memory use down (advice)
 - Keep the extensions in each download profile to the
   minimum (the Agent and a VPN extension). Turn off Edge
   features you do not use, such as the sidebar or shopping.
+
+Upgrading from v1.9.0
+- Overwrite Vanney.py and the contents of the agent folder,
+  and reload Vanney Agent in edge://extensions in each
+  profile (the Agent gained a lookup timeout). The Sender
+  is unchanged. settings.json can stay as it is; the
+  profile order is added to it.
 
 Upgrading from v1.8.x
 - Overwrite Vanney.py and the contents of the agent folder,
@@ -179,7 +235,7 @@ ipinfo and ipapi.co in that order.
 Japanese / 日本語
 ================================================================
 
-Vanney v1.9.0（Agent登録方式）
+Vanney v1.10.0（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。
@@ -209,10 +265,35 @@ PythonとPySide6が入っていれば、ソースの Vanney.py を
 4. 左側の「開発者モード」をオンにします。
 5. 「展開して読み込み」を押し、agent フォルダを選びます。
 6. 一覧に Vanney Agent が出て、スイッチがオンになると、Vanneyに
-   プロファイル選択画面が出ます。このAgentを入れたEdgeプロファイル
-   を選んでください。
-7. 以後は、Edgeのプロファイル名をそのまま表示します。Edge側で
-   名前を変えれば、Vanney側も追随します。
+   仮の名前（仮1、仮2…）で表示され、プロファイル選択画面が
+   出ます。Vanneyがまずそのブラウザを前面に出すので、前に出た
+   ブラウザのプロファイル名を確認し、その名前を画面の一覧から
+   選んでOKを押してください。
+7. 仮の名前がEdgeのプロファイル名に変わります。以後は、Edgeの
+   プロファイル名をそのまま表示します。Edge側で名前を変えれば、
+   Vanney側も追随します。
+
+登録手順の図（架空データ）:
+1. vanney-register-step1-20261229.png - 仮の名前（仮3）で
+   表示され、「登録」ボタンが出ます。
+2. vanney-register-step2-20261229.png - 「登録」を押すと
+   そのブラウザが前面に出ます。右上のプロファイル名
+   （Vanney3）を確認します。
+3. vanney-register-step3-20261229.png - 確認した名前を
+   Vanneyの選択画面の一覧から選んでOKを押します。
+4. vanney-register-step4-20261229.png - 仮の名前が
+   プロファイル名（Vanney3）に変わり、ボタンは「登録解除」に
+   切り替わります。これで登録完了です。
+
+登録について：Agentを入れることが登録です。VanneyとAgentの
+通信はIDで行うため、プロファイル名は行を見分けるための
+人間の名札に過ぎません。Agent自身は自分のプロファイル名を
+読めないので、6で一度だけ目で確認してもらいます。名前を
+間違えて選んでも、ダウンロードは正しいブラウザへ行きます。
+表示名だけが間違いになり、その後その（間違った）プロファイルの
+名前をEdgeで変えると表示も追随して変わります。直すには、
+その行の「登録解除」を押し、そのプロファイルのVanney Agent
+ポップアップから登録し直して、6の確認をやり直してください。
 8. VPN拡張は、各プロファイルで通常どおり入れてください。
 
 Agentを入れることが、Vanneyへの登録です。同じ agent フォルダを、
@@ -250,12 +331,24 @@ URL送信専用プロファイル（任意）
   現在のIPが分からないため、IP欄は空欄になります。オレンジは
   失敗後も残るので、IP変化が原因かどうか切り分けられます。
   次にそのプロファイルでダウンロードが始まると消えます。
+  IP確認に失敗したときは、IP欄に失敗の種類（時間切れ／
+  接続失敗／応答エラー）を表示し、詳しい理由はツールチップで
+  確認できます。照会先ごとに6秒の時間切れがあるため、
+  応答が返らないまま止まっても「時間切れ」で終わります。
 - URL行のポッチは仕事の状態を表します。失敗すると赤、中止すると
   オレンジ、処理中・DL中にGlobal IPで出ていると黄色です。
   失敗した行は「保留」で未処理へ戻し、別のブラウザで
   リトライできます。
 - プロファイル名はEdge側の名前をそのまま表示します。対応付けが
-  済んでいないブラウザには「登録」ボタンが出ます。
+  済んでいないブラウザには「登録」ボタンが出ます。押すとまず
+  そのブラウザが前面に出るので、前に出たブラウザのプロファイル名を
+  確認して、その名前を一覧から選んでください。
+- 登録プロファイルの行は、ポッチかプロファイル名を掴んで
+  ドラッグすると並び替えられます。順序は保存され、未処理URLの
+  割り当て選択肢も同じ順で出ます。選択肢には空きのプロファイル
+  だけが並び、「空きあり／空きなし」は閉じた状態の表示で
+  選択肢には含まれません。開いたときは選択中のプロファイルが
+  反転表示されます。
 - 「登録解除」はVanneyへの登録を解除します。再登録するには、Edge右上の
   Vanney Agentアイコンを開き、「Vanneyへ登録する」を押してください。
 - URLを追加すると、未処理の行になります。選択肢には、その時点で
@@ -282,10 +375,13 @@ URL送信専用プロファイル（任意）
   確保します。見出しをダブルクリックすると初期の幅に戻ります。
 - ダウンロード履歴と完了したURLは直近1日分だけ残します。
 - 一時停止・再開はしません。
-- Vanneyから渡していないダウンロードも、登録済みブラウザで始まれば
-  URL一覧へ表示します。
+- Vanneyから渡していないダウンロードも、登録プロファイルで
+  始まればURL一覧へ表示します。ファイル名の横に「（Vanney外）」と
+  付き、プロファイル名と進捗が出ます。表示専用で、処理・保留・
+  中止・削除のボタンはなく、終わると行は消えます。
 - ブラウザ行では、プロファイル名の横に、そのプロファイルで
-  有効な拡張機能のアイコンが出ます。最大3個までで、残りは
+  有効な拡張機能のアイコンが出ます。未接続のプロファイルでは、
+  IP欄と同様にアイコンも空欄になります。最大3個までで、残りは
   「+N」と表示し、名前はツールチップで確認できます
   （v1.7.0）。このためAgentは、同じプロファイルで有効な
   他の拡張機能の一覧とアイコンを読み取ります。Vanneyが
@@ -303,6 +399,13 @@ Edgeのメモリを抑える設定（アドバイス）
 - ダウンロード用プロファイルの拡張機能は最小限（AgentとVPNだけ）
   にし、サイドバーやショッピングなど使わない機能は切って
   ください。
+
+v1.9.0から入れ替える場合
+- Vanney.py と agent フォルダの中身を上書きし、各プロファイルの
+  edge://extensions で Vanney Agent を再読み込みしてください
+  （AgentにIP照会の時間切れが入りました）。Senderは変更
+  ありません。settings.json はそのままで構いません。
+  プロファイルの並び順が追加で保存されます。
 
 v1.8.xから入れ替える場合
 - Vanney.py と agent フォルダの中身を上書きし、各プロファイルの

@@ -7,10 +7,11 @@ from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QLineEdit, QTableWidget, QHeaderView, QMessageBox, QGridLayout,
-    QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip
+    QComboBox, QProgressBar, QInputDialog, QSizePolicy, QToolTip,
+    QDialog, QListWidget, QDialogButtonBox
 )
 
-VERSION = '1.9.0'
+VERSION = '1.10.0'
 # 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
 # 通常実行時はスクリプトの隣にする。
 BASE = (os.path.dirname(os.path.abspath(sys.executable))
@@ -107,6 +108,29 @@ STRINGS = {
         'en': 'Temporary name until mapped. Not the Edge profile name.'},
     'temp': {'ja': '仮', 'en': 'Temp '},
     'ip_check_failed': {'ja': 'IP確認失敗', 'en': 'IP check failed'},
+    'ip_failed_timeout': {'ja': 'IP確認失敗（時間切れ）',
+                          'en': 'IP check failed (timeout)'},
+    'ip_failed_connect': {'ja': 'IP確認失敗（接続失敗）',
+                          'en': 'IP check failed (connection)'},
+    'ip_failed_response': {'ja': 'IP確認失敗（応答エラー）',
+                           'en': 'IP check failed (bad response)'},
+    'drag_tip': {'ja': 'ドラッグして並び替え',
+                 'en': 'Drag to reorder'},
+    'external_download': {'ja': 'Vanney外', 'en': 'External'},
+    'register_guide_front': {
+        'ja': 'そのブラウザを前面に出しました。前に出たブラウザの'
+              'プロファイル名を確認してください。\n'
+              '確認した名前を、下の一覧から選んでください。',
+        'en': 'That browser has been brought to the front. Check the '
+              'profile name shown in the browser that came forward.\n'
+              'Then choose that name from the list below.'},
+    'register_guide_offline': {
+        'ja': 'このブラウザは未接続のため、前面に出せません。\n'
+              'Agentを入れたEdgeプロファイルの名前を、下の一覧から'
+              '選んでください。',
+        'en': 'This browser is offline, so it cannot be brought to '
+              'the front.\nChoose the name of the Edge profile where '
+              'you installed the Agent from the list below.'},
     'ip_unchecked': {'ja': 'IP未確認', 'en': 'IP not checked'},
     'msg_fronted': {'ja': '{name} を前面に出しました。',
                     'en': 'Brought {name} to the front.'},
@@ -421,6 +445,9 @@ class Store:
         self.lock = threading.RLock()
         self.condition = threading.Condition(self.lock)
         self.agents = {}
+        # 登録プロファイルの表示順（agent_idの並び）。画面の行順と
+        # 割り当てプルダウンの順序はこれに合わせ、settingsへ保存する。
+        self.agent_order = []
         self.jobs = []
         self.blocked_agent_ids = set()
         self.commands = {}
@@ -453,8 +480,16 @@ class Store:
                 if agent.get('ip_alert') == 'red':
                     agent['ip_alert'] = ''
                 self.agents[agent['id']] = agent
+        saved_order = settings.get('agent_order') or []
+        self.agent_order = [agent_id for agent_id in saved_order
+                            if agent_id in self.agents]
+        for agent_id in self.agents:
+            if agent_id not in self.agent_order:
+                self.agent_order.append(agent_id)
+        # Vanney外ダウンロードの行は表示専用で保存しない。
         self.jobs = [job for job in settings.get('jobs') or []
-                     if isinstance(job, dict) and job.get('id') and job.get('url')]
+                     if isinstance(job, dict) and job.get('id') and job.get('url')
+                     and not job.get('standalone')]
         self.blocked_agent_ids = {
             agent_id for agent_id in settings.get('blocked_agent_ids') or []
             if isinstance(agent_id, str) and AGENT_ID_RE.match(agent_id)
@@ -475,8 +510,11 @@ class Store:
         with self.lock:
             settings = {
                 'version': 2,
-                'agents': list(self.agents.values()),
-                'jobs': self.jobs,
+                'agents': [self.agents[agent_id]
+                           for agent_id in self.ordered_agent_ids()],
+                'agent_order': self.ordered_agent_ids(),
+                'jobs': [job for job in self.jobs
+                         if not job.get('standalone')],
                 'blocked_agent_ids': sorted(self.blocked_agent_ids),
                 'next_agent_number': self.next_agent_number,
                 'language': self.language,
@@ -490,6 +528,35 @@ class Store:
                 f.write('\n')
         except Exception:
             pass
+
+    def ordered_agent_ids(self):
+        with self.lock:
+            ids = [agent_id for agent_id in self.agent_order
+                   if agent_id in self.agents]
+            for agent_id in self.agents:
+                if agent_id not in ids:
+                    ids.append(agent_id)
+            return ids
+
+    def ordered_agents(self):
+        with self.lock:
+            return [self.agents[agent_id]
+                    for agent_id in self.ordered_agent_ids()]
+
+    def move_agent(self, agent_id, target_index):
+        """表示順の中でagent_idをtarget_indexの位置へ移す。"""
+        with self.lock:
+            ids = self.ordered_agent_ids()
+            if agent_id not in ids:
+                return False
+            ids.remove(agent_id)
+            target_index = max(0, min(target_index, len(ids)))
+            ids.insert(target_index, agent_id)
+            if ids == self.agent_order:
+                return False
+            self.agent_order = ids
+            self.dirty = True
+            return True
 
     def enqueue_url(self, url):
         """送信専用Agentから受け取ったURLを未処理キューへ入れる。
@@ -547,6 +614,7 @@ class Store:
                 }
                 self.next_agent_number += 1
                 self.agents[agent_id] = agent
+                self.agent_order.append(agent_id)
                 self.extensions_requested.add(agent_id)
                 self.dirty = True
             agent['last_seen'] = time.time()
@@ -819,7 +887,7 @@ QFrame#panel { background:#162033; border:1px solid #334155; border-radius:8px; 
 QFrame#browserRow { background:#1E293B; border:1px solid #334155; border-radius:6px; }
 QLabel#statePill { background:#334155; border-radius:8px; padding:2px 8px; color:#E2E8F0; }
 QLineEdit, QComboBox { background:#0B1220; border:1px solid #475569; border-radius:5px; padding:6px; color:#F8FAFC; }
-QComboBox QAbstractItemView { background:#1E293B; color:#F8FAFC; selection-background-color:#2563EB; }
+QComboBox QAbstractItemView { background:#1E293B; color:#F8FAFC; selection-background-color:#2563EB; selection-color:#FFFFFF; }
 QPushButton { background:#334155; border:1px solid #475569; border-radius:5px; padding:5px 10px; color:#F8FAFC; }
 QPushButton:hover { background:#3D4E68; }
 QPushButton:disabled { background:#1E293B; color:#64748B; border-color:#334155; }
@@ -887,7 +955,12 @@ class TooltipFilter(QObject):
 
 
 class IdleComboBox(QComboBox):
-    """開いた瞬間に、その時点で空きのプロファイルだけへ並べ直す選択肢。"""
+    """開いた瞬間に、その時点で空きのプロファイルだけへ並べ直す選択肢。
+
+    閉じた状態の「空きあり／空きなし」はプレースホルダ表示とし、
+    選択肢には含めない。開いたときは選択中のプロファイルを
+    反転表示する。
+    """
 
     def __init__(self, rebuild):
         super().__init__()
@@ -896,6 +969,53 @@ class IdleComboBox(QComboBox):
     def showPopup(self):
         self._rebuild(self)
         super().showPopup()
+        index = self.currentIndex()
+        if index >= 0:
+            view = self.view()
+            model_index = self.model().index(index, 0)
+            view.setCurrentIndex(model_index)
+            view.selectionModel().select(
+                model_index,
+                view.selectionModel().SelectionFlag.ClearAndSelect)
+
+
+class DragHandle(QLabel):
+    """プロファイル行の掴み場所（ポッチ・プロファイル名）。
+
+    ボタン操作と競合しないよう、ドラッグ開始はここだけに限る。
+    """
+
+    def __init__(self, agent_id, window, text=''):
+        super().__init__(text)
+        self._agent_id = agent_id
+        self._window = window
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setToolTip(tr('drag_tip'))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._window.drag_press(self._agent_id, event.globalPosition())
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        self._window.drag_move(event.globalPosition())
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._window.drag_release(event.globalPosition())
+        super().mouseReleaseEvent(event)
+
+
+def ip_failure_label(error):
+    """IP確認失敗の種類を短く返す。詳しい理由はツールチップ側。"""
+    text = str(error or '').lower()
+    if 'timeout' in text or 'timed out' in text or 'abort' in text:
+        return tr('ip_failed_timeout')
+    if 'returned an error' in text or 'がエラー' in text or \
+            'no ip' in text or 'ipがありません' in text:
+        return tr('ip_failed_response')
+    return tr('ip_failed_connect')
 
 
 class Window(QWidget):
@@ -918,6 +1038,7 @@ class Window(QWidget):
         self.browser_signature = None
         self.job_signature = None
         self.profile_prompt_queue = []
+        self._drag = None
         self.profile_prompt_active = False
         self.tick_count = 0
         self.global_ips = set()
@@ -1012,7 +1133,7 @@ class Window(QWidget):
         self.refresh_profile_names()
         self.refresh_browsers(force=True)
         self.refresh_jobs(force=True)
-        unmapped = [agent_id for agent_id, agent in store.agents.items()
+        unmapped = [agent['id'] for agent in store.ordered_agents()
                     if not agent.get('profile_dir')]
         if unmapped:
             self.profile_prompt_queue.extend(unmapped)
@@ -1276,8 +1397,7 @@ class Window(QWidget):
         return ''
 
     def refresh_browsers(self, force=False):
-        with store.lock:
-            agents = list(store.agents.values())
+        agents = store.ordered_agents()
         signature = tuple(agent['id'] for agent in agents)
         if force or signature != self.browser_signature:
             self.browser_signature = signature
@@ -1330,10 +1450,10 @@ class Window(QWidget):
         row = QHBoxLayout(frame)
         row.setContentsMargins(8, 3, 6, 3)
         row.setSpacing(8)
-        dot = QLabel('●')
+        dot = DragHandle(agent_id, self, '●')
         dot.setFixedWidth(18)
         dot.setAlignment(Qt.AlignCenter)
-        name = QLabel()
+        name = DragHandle(agent_id, self)
         name.setStyleSheet('font-weight:bold;')
         # 名前の長さで後ろの表示の頭がずれないよう固定幅にする。
         name.setFixedWidth(150)
@@ -1394,6 +1514,64 @@ class Window(QWidget):
                 'mapping': mapping, 'unregister': unregister, 'ext_box': ext_box,
                 'ext_layout': ext_layout, 'ext_signature': None}
 
+    # ---------- プロファイル行のドラッグ並び替え ----------
+
+    def drag_press(self, agent_id, global_pos):
+        self._drag = {'agent_id': agent_id, 'start_y': global_pos.y(),
+                      'active': False, 'target': None}
+
+    def _drag_target_index(self, global_pos):
+        ids = store.ordered_agent_ids()
+        local_y = self.browser_frame.mapFromGlobal(
+            global_pos.toPoint()).y()
+        target = len(ids) - 1
+        for index, agent_id in enumerate(ids):
+            widgets = self.browser_widgets.get(agent_id)
+            if not widgets:
+                continue
+            frame = widgets['frame']
+            if local_y < frame.y() + frame.height() / 2:
+                target = index
+                break
+        return target
+
+    def _highlight_drag(self):
+        drag = self._drag or {}
+        for agent_id, widgets in self.browser_widgets.items():
+            if drag.get('active') and agent_id == drag.get('agent_id'):
+                widgets['frame'].setStyleSheet(
+                    'QFrame#browserRow { background:#1E3A5F;'
+                    ' border:2px solid #3B82F6; border-radius:6px; }')
+            elif drag.get('active') and drag.get('target') is not None and \
+                    store.ordered_agent_ids().index(agent_id) == drag['target']:
+                widgets['frame'].setStyleSheet(
+                    'QFrame#browserRow { background:#1E293B;'
+                    ' border:2px solid #FACC15; border-radius:6px; }')
+            else:
+                widgets['frame'].setStyleSheet('')
+
+    def drag_move(self, global_pos):
+        if not self._drag:
+            return
+        if not self._drag['active']:
+            if abs(global_pos.y() - self._drag['start_y']) < 6:
+                return
+            self._drag['active'] = True
+        self._drag['target'] = self._drag_target_index(global_pos)
+        self._highlight_drag()
+
+    def drag_release(self, global_pos):
+        drag, self._drag = self._drag, None
+        if not drag or not drag.get('active'):
+            return
+        target = self._drag_target_index(global_pos)
+        for widgets in self.browser_widgets.values():
+            widgets['frame'].setStyleSheet('')
+        if store.move_agent(drag['agent_id'], target):
+            store.save_settings()
+            self.refresh_browsers(force=True)
+            self.refresh_jobs(force=True)
+
     def ip_alert_tooltip(self, level, job_status=''):
         # URL行の赤は失敗、プロファイル行の赤はネットワーク致命時。
         # 呼び出し側は job_status の有無で区別する。
@@ -1429,7 +1607,8 @@ class Window(QWidget):
         widgets['name'].setToolTip(
             display_name + '\n' + (
                 tr('profile_name_tip') if agent.get('profile_dir')
-                else tr('temp_name_tip')))
+                else tr('temp_name_tip'))
+            + '\n' + tr('drag_tip'))
         widgets['mapping'].setVisible(not agent.get('profile_dir'))
         widgets['unregister'].setVisible(bool(agent.get('profile_dir')))
         self.update_extension_icons(agent, widgets)
@@ -1439,7 +1618,7 @@ class Window(QWidget):
             # ように見せないため空欄にする。
             address = ''
         elif agent.get('ip_error'):
-            address = tr('ip_check_failed')
+            address = ip_failure_label(agent['ip_error'])
         elif agent.get('ip'):
             address = agent['ip']
             if agent.get('country'):
@@ -1447,7 +1626,10 @@ class Window(QWidget):
         else:
             address = tr('ip_unchecked')
         widgets['address'].setText(address)
-        widgets['address'].setToolTip(address)
+        # IP確認失敗の詳しい理由はツールチップで見られるようにする。
+        widgets['address'].setToolTip(
+            str(agent.get('ip_error')) if agent.get('ip_error')
+            and state != 'offline' else address)
         connected = store.is_connected(agent['id'])
         widgets['front'].setEnabled(connected)
         widgets['ip'].setEnabled(connected)
@@ -1458,10 +1640,16 @@ class Window(QWidget):
         最大3個まで表示し、残りは「+N」と畳む。旧Agentなど
         報告が無い場合は何も表示しない。
         """
+        connected = store.is_connected(agent['id'])
         with store.lock:
             extensions = list(store.agent_extensions.get(agent['id']) or [])
-        signature = tuple((item.get('name', ''), len(item.get('icon') or ''))
-                          for item in extensions)
+        if not connected:
+            # 未接続では現在の拡張機能は分からない。IP欄と同様、
+            # 古いアイコンを現在値のように見せないため空欄にする。
+            extensions = []
+        signature = (connected,) + tuple(
+            (item.get('name', ''), len(item.get('icon') or ''))
+            for item in extensions)
         if signature == widgets.get('ext_signature'):
             return
         widgets['ext_signature'] = signature
@@ -1590,12 +1778,42 @@ class Window(QWidget):
             if profile['name'] == current_name:
                 current_index = index
                 break
-        label, ok = QInputDialog.getItem(
-            self, 'Vanney', tr('choose_profile_q', name=temporary_name),
-            labels, current_index, False)
-        if not ok:
+        # まずそのブラウザを前面に出し、人間がプロファイル名を
+        # 目で確認してから一覧で選ぶ流れにする。入れた直後なら
+        # そのブラウザは必ず開いているので、間違えにくい。
+        connected = store.is_connected(agent_id)
+        if connected:
+            self.focus_agent(agent_id)
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Vanney')
+        # 前面に出たブラウザに隠れないよう最前面に置く。
+        dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        dialog.setMinimumWidth(420)
+        dialog_layout = QVBoxLayout(dialog)
+        guide = QLabel(tr('choose_profile_q', name=temporary_name)
+                       + '\n\n'
+                       + tr('register_guide_front' if connected
+                            else 'register_guide_offline'))
+        guide.setWordWrap(True)
+        dialog_layout.addWidget(guide)
+        profile_list = QListWidget()
+        profile_list.addItems(labels)
+        profile_list.setCurrentRow(current_index)
+        profile_list.itemDoubleClicked.connect(
+            lambda _item: dialog.accept())
+        dialog_layout.addWidget(profile_list)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        dialog_layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
-        profile = profiles[labels.index(label)]
+        row = profile_list.currentRow()
+        if row < 0:
+            return False
+        profile = profiles[row]
         with store.lock:
             agent = store.agents.get(agent_id)
             if not agent:
@@ -1629,6 +1847,8 @@ class Window(QWidget):
         with store.condition:
             store.blocked_agent_ids.add(agent_id)
             store.agents.pop(agent_id, None)
+            if agent_id in store.agent_order:
+                store.agent_order.remove(agent_id)
             store.agent_extensions.pop(agent_id, None)
             store.extensions_requested.discard(agent_id)
             store.commands.setdefault(agent_id, []).append({'type': 'disable'})
@@ -1638,7 +1858,7 @@ class Window(QWidget):
         self.refresh_profile_names()
         self.refresh_browsers(force=True)
         self.refresh_jobs(force=True)
-        unmapped = [agent_id for agent_id, agent in store.agents.items()
+        unmapped = [agent['id'] for agent in store.ordered_agents()
                     if not agent.get('profile_dir')]
         if unmapped:
             self.profile_prompt_queue.extend(unmapped)
@@ -1714,7 +1934,7 @@ class Window(QWidget):
             agents = tuple((agent['id'],
                             self.agent_display_name(agent),
                             self.agent_state(agent['id']))
-                           for agent in store.agents.values())
+                           for agent in store.ordered_agents())
         jobs = tuple((job.get('id'), job.get('status'), job.get('agent_id'),
                       job.get('filename'), job.get('ip_alert')) for job in store.jobs)
         return agents, jobs
@@ -1847,9 +2067,8 @@ class Window(QWidget):
         self.update_job_rows()
 
     def idle_agents(self):
-        with store.lock:
-            agents = list(store.agents.values())
-        return [agent for agent in agents
+        # 割り当てプルダウンは画面の並び順で出す。
+        return [agent for agent in store.ordered_agents()
                 if self.agent_state(agent['id']) == 'idle']
 
     def rebuild_idle_combo(self, combo, job_id):
@@ -1862,11 +2081,14 @@ class Window(QWidget):
                 job['preferred_agent_id'] = ''
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem(tr('idle_available') if idle else tr('idle_none'), '')
+        # 「空きあり／空きなし」は閉じた状態の表示だけにし、
+        # 選択肢には含めない。
+        combo.setPlaceholderText(
+            tr('idle_available') if idle else tr('idle_none'))
         for agent in idle:
             combo.addItem(self.agent_display_name(agent), agent['id'])
-        index = combo.findData(preferred) if preferred else 0
-        combo.setCurrentIndex(max(0, index))
+        index = combo.findData(preferred) if preferred else -1
+        combo.setCurrentIndex(index)
         combo.setEnabled(bool(idle))
         combo.blockSignals(False)
 
@@ -1903,7 +2125,13 @@ class Window(QWidget):
                 f'color:{alert_color};font-size:15px;')
             widgets['alert_dot'].setToolTip(
                 self.ip_alert_tooltip(alert, status) if alert else '')
-            widgets['filename'].setText(job.get('filename', ''))
+            filename_text = job.get('filename', '')
+            if job.get('standalone'):
+                # Vanneyで割り当てていないダウンロードであることを示す。
+                filename_text = (f"{filename_text} （{tr('external_download')}）"
+                                 if filename_text
+                                 else f"（{tr('external_download')}）")
+            widgets['filename'].setText(filename_text)
             item = self.download_for_job(job)
             bar = widgets['bar']
             chunk_color = '#475569' if status == 'completed' else '#14B8A6'
@@ -1974,12 +2202,20 @@ class Window(QWidget):
                 buttons['front'].setStyleSheet('')
             buttons['front'].setToolTip(
                 tr('attention_tip') if attention else '')
+            external = bool(job.get('standalone'))
             buttons['front'].setVisible(status in ('processing', 'downloading'))
             buttons['front'].setEnabled(store.is_connected(job.get('agent_id', '')))
-            buttons['hold'].setVisible(status in ('processing', 'cancelled', 'failed'))
-            buttons['cancel'].setVisible(status in ('processing', 'downloading'))
+            # Vanney外ダウンロードは表示専用。処理・保留・中止・
+            # 削除のボタンは付けない。
+            buttons['hold'].setVisible(
+                not external
+                and status in ('processing', 'cancelled', 'failed'))
+            buttons['cancel'].setVisible(
+                not external and status in ('processing', 'downloading'))
             buttons['delete'].setVisible(
-                status in ('unprocessed', 'completed', 'cancelled', 'failed'))
+                not external
+                and status in ('unprocessed', 'completed',
+                               'cancelled', 'failed'))
 
     def process_job(self, job_id):
         job = self.find_job(job_id)
@@ -2359,6 +2595,15 @@ class Window(QWidget):
             store.jobs.append(job)
             structural_change = True
 
+        if job is not None and job.get('standalone') and \
+                item['state'] in ('complete', 'interrupted'):
+            # Vanney外ダウンロードは表示専用で、終わったら行を消す。
+            store.jobs = [candidate for candidate in store.jobs
+                          if candidate.get('id') != job.get('id')]
+            self.clear_ip_changed_latch(agent_id)
+            store.dirty = True
+            job = None
+            structural_change = True
         if job is not None:
             job['filename'] = item['filename'] or job.get('filename', '')
             if job.get('status') != 'cancelled':

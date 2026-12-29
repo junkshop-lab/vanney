@@ -49,5 +49,13 @@
         "content": "$1"
       }
     }
+  },
+  "lookupTimeout": {
+    "message": "$ARG$ は時間切れ (timeout)",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
   }
 }

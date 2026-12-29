@@ -49,5 +49,13 @@
         "content": "$1"
       }
     }
+  },
+  "lookupTimeout": {
+    "message": "$ARG$ timed out (timeout)",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
   }
 }
