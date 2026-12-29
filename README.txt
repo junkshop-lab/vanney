@@ -53,7 +53,7 @@ Registration in pictures (fictional data):
 About registration: installing the Agent is what registers a
 profile. Vanney talks to each Agent by its ID, so the profile
 name is only a name tag for you to tell the rows apart; the
-Agent itself cannot read its own profile name. That is why
+The Agent installed in the browser does not have permission to read the browser's profile name. That is why you need to check the profile with your own eyes and register it. That is why
 you confirm the name once, by eye, in step 6. If you pick
 the wrong name, downloads still go to the right browser;
 only the displayed name is wrong (and it then follows the
@@ -287,8 +287,8 @@ PythonとPySide6が入っていれば、ソースの Vanney.py を
 
 登録について：Agentを入れることが登録です。VanneyとAgentの
 通信はIDで行うため、プロファイル名は行を見分けるための
-人間の名札に過ぎません。Agent自身は自分のプロファイル名を
-読めないので、6で一度だけ目で確認してもらいます。名前を
+人間の名札に過ぎません。ブラウザにインストールしたAgentは、ブラウザのプロファイル名を読む権限を持っていません。このため、利用者が自分の目で該当のプロファイルを確認して登録する必要があります。
+6で一度だけ目で確認してもらいます。名前を
 間違えて選んでも、ダウンロードは正しいブラウザへ行きます。
 表示名だけが間違いになり、その後その（間違った）プロファイルの
 名前をEdgeで変えると表示も追随して変わります。直すには、
