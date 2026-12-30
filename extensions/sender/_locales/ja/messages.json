@@ -21,10 +21,10 @@
     "message": "Vanney SenderはEdge専用です。"
   },
   "menuSendLink": {
-    "message": "リンクをVanneyへ送る"
+    "message": "リンクをVanneyへ送る (&Vで送る)"
   },
   "menuSendPage": {
-    "message": "このページをVanneyへ送る"
+    "message": "このページをVanneyへ送る (&Vで送る)"
   },
   "errUrlOnly": {
     "message": "http:// または https:// のURLだけ送れます。"

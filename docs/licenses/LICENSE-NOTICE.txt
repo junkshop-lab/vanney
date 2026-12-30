@@ -57,7 +57,7 @@ distribution under the conditions above.
                                    whole folder)
   agent\...                       (Agent to load into Edge)
   sender\...                      (Sender to load into Edge)
-  README.txt
+  README.md / README.ja.md
   LICENSE-NOTICE.txt              (this file)
   LGPL-3.0.txt                    (full LGPL text)
 * This notice is not legal advice. Consult a specialist if
@@ -117,7 +117,7 @@ Vanney のアイコンとロゴは、Vanney の配布物の一部として上記
   dist\Vanney\_internal\...       (ライブラリ群。フォルダごと配布)
   agent\...                       (Edgeへ読み込むAgent)
   sender\...                      (Edgeへ読み込むSender)
-  README.txt
+  README.md / README.ja.md
   LICENSE-NOTICE.txt              (このファイル)
   LGPL-3.0.txt                    (LGPL 全文)
 ※ この案内は法律相談ではありません。正式な判断が必要な場合は専門家にご相談ください。

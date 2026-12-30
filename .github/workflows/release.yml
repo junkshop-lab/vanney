@@ -36,9 +36,9 @@ jobs:
           $stage = "package/Vanney"
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item -Recurse "dist/Vanney/*" $stage
-          Copy-Item -Recurse "agent" "$stage/agent"
-          Copy-Item -Recurse "sender" "$stage/sender"
-          Copy-Item "README.txt", "LICENSE-NOTICE.txt", "LGPL-3.0.txt" $stage
+          Copy-Item -Recurse "extensions/agent" "$stage/agent"
+          Copy-Item -Recurse "extensions/sender" "$stage/sender"
+          Copy-Item "README.md", "README.ja.md", "docs/licenses/LICENSE-NOTICE.txt", "docs/licenses/LGPL-3.0.txt" $stage
           Get-ChildItem $stage -Recurse -Directory -Filter "__pycache__" |
             Remove-Item -Recurse -Force
           Compress-Archive -Path $stage -DestinationPath "Vanney-$tag.zip"
@@ -53,12 +53,13 @@ jobs:
 
             `Vanney-${{ github.ref_name }}.zip` contains `Vanney.exe`
             (with its `_internal` folder), the `agent` and `sender`
-            extension folders, `README.txt`, and the license files.
+            extension folders, `README.md`, `README.ja.md`, and the
+            license files.
 
             Extract the ZIP and run `Vanney\Vanney.exe`. Then load the
             `agent` folder into each Edge profile you want to register,
             and the `sender` folder into a sender profile if you use
-            one. See `README.txt` in the ZIP for the setup steps.
+            one. See `README.md` in the ZIP for the setup steps.
 
             The exe is not code-signed, so Windows SmartScreen may show
             a warning on first run. Free to use, with no warranty and
@@ -68,13 +69,14 @@ jobs:
 
             `Vanney-${{ github.ref_name }}.zip` には、`Vanney.exe`
             （`_internal` フォルダ付き）、拡張機能の `agent` /
-            `sender` フォルダ、`README.txt`、ライセンス類が
+            `sender` フォルダ、`README.md`、`README.ja.md`、
+            ライセンス類が
             入っています。
 
             ZIPを展開して `Vanney\Vanney.exe` を起動してください。
             次に、登録したいEdgeプロファイルへ `agent` フォルダを、
             送信専用プロファイルを使う場合はそこへ `sender`
-            フォルダを読み込みます。手順はZIP内の `README.txt` を
+            フォルダを読み込みます。手順はZIP内の `README.ja.md` を
             お読みください。
 
             exeにはコード署名がないため、初回起動時にWindows

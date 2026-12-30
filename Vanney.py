@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QDialog, QListWidget, QDialogButtonBox
 )
 
-VERSION = '1.11.0'
+VERSION = '1.11.1'
 # 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
 # 通常実行時はスクリプトの隣にする。
 BASE = (os.path.dirname(os.path.abspath(sys.executable))
@@ -1086,7 +1086,7 @@ class Window(QWidget):
         super().__init__()
         self.setWindowTitle(f'Vanney v{VERSION}')
         self.resize(1240, 820)
-        for icon_name in ('Vanney.png', 'Vanney.ico'):
+        for icon_name in ('Vanney.ico', 'assets/Vanney.ico'):
             icon_path = os.path.join(
                 getattr(sys, '_MEIPASS', BASE), icon_name)
             if os.path.exists(icon_path):

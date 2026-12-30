@@ -21,10 +21,10 @@
     "message": "Vanney Sender works only in Edge."
   },
   "menuSendLink": {
-    "message": "Send link to Vanney"
+    "message": "Send link to Vanney (press &V)"
   },
   "menuSendPage": {
-    "message": "Send this page to Vanney"
+    "message": "Send this page to Vanney (press &V)"
   },
   "errUrlOnly": {
     "message": "Only http:// or https:// URLs can be sent."

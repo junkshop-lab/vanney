@@ -5,6 +5,7 @@ document.getElementById('description2').textContent = msg('popupDescription2');
 document.getElementById('send').textContent = msg('sendCurrent');
 const status = document.getElementById('status');
 const send = document.getElementById('send');
+send.focus();
 
 send.addEventListener('click', async () => {
   send.disabled = true;
