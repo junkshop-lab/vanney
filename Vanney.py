@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QDialog, QListWidget, QDialogButtonBox
 )
 
-VERSION = '1.10.0'
+VERSION = '1.11.0'
 # 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
 # 通常実行時はスクリプトの隣にする。
 BASE = (os.path.dirname(os.path.abspath(sys.executable))
@@ -558,6 +558,40 @@ class Store:
             self.dirty = True
             return True
 
+    def move_job(self, job_id, target_pos):
+        """未処理キューの中でjob_idをtarget_posの位置へ移す。
+
+        target_posは未処理行だけを数えた挿入位置。処理中・DL中・
+        完了などの行の相対順序は変えず、未処理行の並びだけを
+        入れ替える。順序はjobsの並びとしてsettingsへ保存される。
+        """
+        with self.lock:
+            job = next((j for j in self.jobs if j.get('id') == job_id),
+                       None)
+            if not job or job.get('status') != 'unprocessed':
+                return False
+            before = list(self.jobs)
+            self.jobs.remove(job)
+            unprocessed = [j for j in self.jobs
+                           if j.get('status') == 'unprocessed']
+            target_pos = max(0, min(target_pos, len(unprocessed)))
+            if target_pos == 0 and unprocessed:
+                self.jobs.insert(
+                    self.jobs.index(unprocessed[0]), job)
+            elif unprocessed:
+                # 直前の未処理行のすぐ後へ入れる。間に処理中・
+                # 完了などの行があっても、それらを飛び越えて
+                # 遠くへ行かないようにする。
+                self.jobs.insert(
+                    self.jobs.index(unprocessed[target_pos - 1]) + 1, job)
+            else:
+                self.jobs = before
+                return False
+            if self.jobs == before:
+                return False
+            self.dirty = True
+            return True
+
     def enqueue_url(self, url):
         """送信専用Agentから受け取ったURLを未処理キューへ入れる。
 
@@ -884,7 +918,7 @@ QLabel#title { font-size:22px; font-weight:bold; color:#F8FAFC; }
 QLabel#subtitle { color:#94A3B8; }
 QLabel#section { font-size:15px; font-weight:bold; color:#E2E8F0; }
 QFrame#panel { background:#162033; border:1px solid #334155; border-radius:8px; }
-QFrame#browserRow { background:#1E293B; border:1px solid #334155; border-radius:6px; }
+QFrame#browserRow { background:#1E293B; border:1px solid #334155; border-radius:0; }
 QLabel#statePill { background:#334155; border-radius:8px; padding:2px 8px; color:#E2E8F0; }
 QLineEdit, QComboBox { background:#0B1220; border:1px solid #475569; border-radius:5px; padding:6px; color:#F8FAFC; }
 QComboBox QAbstractItemView { background:#1E293B; color:#F8FAFC; selection-background-color:#2563EB; selection-color:#FFFFFF; }
@@ -906,7 +940,7 @@ QPushButton#delete { background:#334155; }
 QPushButton#process, QPushButton#hold, QPushButton#cancel, QPushButton#delete { padding:5px 4px; }
 QPushButton#lang { padding:3px 10px; color:#94A3B8; }
 QPushButton#lang:checked { background:#2563EB; border-color:#3B82F6; color:#F8FAFC; font-weight:bold; }
-QTableWidget { background:#111C2E; alternate-background-color:#162033; border:1px solid #334155; gridline-color:#263449; }
+QTableWidget { background:#111C2E; alternate-background-color:#162033; border:1px solid #334155; }
 QHeaderView::section { background:#1E293B; color:#CBD5E1; border:0; border-bottom:1px solid #334155; padding:6px; font-weight:bold; }
 QProgressBar { background:#0B1220; border:1px solid #334155; border-radius:4px; }
 QProgressBar::chunk { background:#14B8A6; border-radius:3px; }
@@ -1007,6 +1041,35 @@ class DragHandle(QLabel):
         super().mouseReleaseEvent(event)
 
 
+class JobDragHandle(QLabel):
+    """未処理URL行の掴み場所（URL・ファイル名の表示）。
+
+    ボタンや割り当て選択と競合しないよう、ドラッグ開始は
+    ここだけに限る。
+    """
+
+    def __init__(self, job_id, window, text=''):
+        super().__init__(text)
+        self._job_id = job_id
+        self._window = window
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setToolTip(tr('drag_tip'))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._window.job_drag_press(self._job_id, event.globalPosition())
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        self._window.job_drag_move(event.globalPosition())
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._window.job_drag_release(event.globalPosition())
+        super().mouseReleaseEvent(event)
+
+
 def ip_failure_label(error):
     """IP確認失敗の種類を短く返す。詳しい理由はツールチップ側。"""
     text = str(error or '').lower()
@@ -1039,6 +1102,7 @@ class Window(QWidget):
         self.job_signature = None
         self.profile_prompt_queue = []
         self._drag = None
+        self._job_drag = None
         self.profile_prompt_active = False
         self.tick_count = 0
         self.global_ips = set()
@@ -1080,7 +1144,8 @@ class Window(QWidget):
         self.browser_frame.setObjectName('panel')
         self.browser_layout = QVBoxLayout(self.browser_frame)
         self.browser_layout.setContentsMargins(8, 6, 8, 6)
-        self.browser_layout.setSpacing(4)
+        # 行同士の上下の線を共有し、二重にしないため間隔は0。
+        self.browser_layout.setSpacing(0)
         layout.addWidget(self.browser_frame)
 
         input_row = QHBoxLayout()
@@ -1114,10 +1179,14 @@ class Window(QWidget):
                 QHeaderView.Interactive if column in (0, 3)
                 else QHeaderView.Fixed)
         self.apply_column_widths(self.initial_column_widths())
+        self.update_minimum_width()
         header.sectionResized.connect(self.on_section_resized)
         header.sectionDoubleClicked.connect(self.reset_column_widths)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionMode(QTableWidget.NoSelection)
+        # 縦線は出さない。行の区切りは各セルの上下の線だけで示す。
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         layout.addWidget(self.table, 1)
 
@@ -1160,16 +1229,66 @@ class Window(QWidget):
             return (140, 104, 100, 140, 120, 200)
         return (140, 64, 100, 140, 120, 170)
 
+    def update_minimum_width(self):
+        # 表全体が窓に入る下限。固定欄＋可変欄の下限＋余白と
+        # 縦スクロールバーの分を確保する。
+        mins = self.column_min_widths()
+        fixed = sum(self.fixed_column_widths().values())
+        self.setMinimumWidth(fixed + mins[0] + mins[3] + 40)
+
+    def table_viewport_width(self):
+        viewport = self.table.viewport().width()
+        if viewport < 400:  # 起動直後はまだ実寸でない
+            viewport = self.width() - 22
+        return max(viewport, 0)
+
+    def fixed_column_widths(self):
+        # 可変欄（URL・進捗）以外の固定幅。操作欄はボタンが
+        # 一番多い状態の幅を常時予約する。
+        widths = {column: width for column, width in self.table_widths()
+                  if column != 3}
+        return widths
+
+    def fit_column_widths(self, widths, viewport=None):
+        """表全体が窓（ビューポート）の幅にちょうど入るよう整える。
+
+        固定欄は言語ごとの既定幅にそろえ、余り・不足は可変欄
+        （URL・進捗）で吸収する。広げる場合はURL欄へ足し、
+        狭める場合はURL欄から先に削って進捗欄を守る。保存幅が
+        窓より広くても、はみ出したままにはしない。
+        """
+        if viewport is None:
+            viewport = self.table_viewport_width()
+        widths = list(widths)
+        for column, width in self.fixed_column_widths().items():
+            widths[column] = width
+        mins = self.column_min_widths()
+        for column in (0, 3):
+            widths[column] = max(int(widths[column]), mins[column])
+        available = viewport - sum(widths[c] for c in (1, 2, 4, 5))
+        if available <= mins[0] + mins[3]:
+            # 窓が極端に狭い場合は可変欄を下限にそろえる。
+            # 窓の最小幅で通常はここへ来ない。
+            widths[0], widths[3] = mins[0], mins[3]
+            return widths
+        total = widths[0] + widths[3]
+        if total < available:
+            widths[0] += available - total
+        elif total > available:
+            excess = total - available
+            shrink_url = min(excess, widths[0] - mins[0])
+            widths[0] -= shrink_url
+            excess -= shrink_url
+            if excess:
+                widths[3] = max(mins[3], widths[3] - excess)
+        return widths
+
     def default_column_widths(self):
         widths = [0] * 6
         for column, width in self.table_widths():
             widths[column] = width
-        viewport = self.table.viewport().width()
-        if viewport < 400:  # 起動直後はまだ実寸でない
-            viewport = self.width() - 20
-        widths[0] = max(self.column_min_widths()[0],
-                        viewport - sum(widths[1:]))
-        return widths
+        widths[0] = self.column_min_widths()[0]
+        return self.fit_column_widths(widths)
 
     def initial_column_widths(self):
         widths = self.default_column_widths()
@@ -1177,10 +1296,12 @@ class Window(QWidget):
             # 保存値からは可変欄（URL・進捗）だけを引き継ぐ。
             # 固定欄は言語ごとの既定幅にそろえる（v1.6.2の全欄
             # ドラッグで変えた固定欄の幅は引き継がない）。
+            # 保存幅が今の窓より広ければ、表示は窓に収める。
             mins = self.column_min_widths()
             for column in (0, 3):
                 widths[column] = max(store.column_widths[column],
                                      mins[column])
+            widths = self.fit_column_widths(widths)
         return widths
 
     def apply_column_widths(self, widths):
@@ -1201,21 +1322,26 @@ class Window(QWidget):
             # 固定欄はドラッグで変えられない（原則の二重防御）。
             widths = self.current_column_widths()
             widths[column] = old_width
-            self.apply_column_widths(widths)
-            return
-        minimum = self.column_min_widths()[column]
-        if new_width < minimum:
             self.apply_column_widths(
-                [minimum if c == column else w
-                 for c, w in enumerate(self.current_column_widths())])
-            new_width = minimum
-        # URLと進捗で増減を吸収し合い、表全体の幅を保つ。
-        other = 3 if column == 0 else 0
+                self.fit_column_widths(widths))
+            return
+        # URLと進捗で増減を吸収し合い、表全体を窓の幅に保つ。
+        # 相手が下限に達したら、ドラッグした欄もそこで止まる。
+        viewport = self.table_viewport_width()
         widths = self.current_column_widths()
-        absorbed = widths[other] - (new_width - old_width)
-        if absorbed >= self.column_min_widths()[other]:
-            widths[other] = absorbed
-            self.apply_column_widths(widths)
+        for fixed_column, width in self.fixed_column_widths().items():
+            widths[fixed_column] = width
+        mins = self.column_min_widths()
+        other = 3 if column == 0 else 0
+        available = viewport - sum(widths[c] for c in (1, 2, 4, 5))
+        widths[column] = max(mins[column],
+                             min(new_width, available - mins[other]))
+        widths[other] = available - widths[column]
+        if widths[other] < mins[other]:
+            widths[other] = mins[other]
+            widths[column] = max(mins[column],
+                                 available - widths[other])
+        self.apply_column_widths(widths)
         store.column_widths = self.current_column_widths()
         store.dirty = True
         store.save_settings()
@@ -1236,21 +1362,20 @@ class Window(QWidget):
             QTimer.singleShot(0, self.sync_table_width)
 
     def sync_table_width(self):
+        """窓の幅に合わせて列幅を収める（自動調整）。
+
+        窓を広げればURL欄が広がり、狭めればURL欄から縮む。
+        保存値は書き換えないので、次に広い窓で開けば保存幅が
+        そのまま使われる。
+        """
         self._width_sync_pending = False
         viewport = self.table.viewport().width()
         if viewport <= 0:
             return
-        if self._table_viewport_width is None:
-            self._table_viewport_width = viewport
-            if not store.column_widths:
-                # 実寸が分かった時点でURL欄を残り幅に合わせる
-                self.apply_column_widths(self.default_column_widths())
-            return
-        delta = viewport - self._table_viewport_width
         self._table_viewport_width = viewport
-        if delta:
-            widths = self.current_column_widths()
-            widths[0] = max(self.column_min_widths()[0], widths[0] + delta)
+        widths = self.fit_column_widths(
+            self.current_column_widths(), viewport)
+        if widths != self.current_column_widths():
             self.apply_column_widths(widths)
 
     def render_global_ip(self):
@@ -1283,13 +1408,9 @@ class Window(QWidget):
         self.clear_button.setText(tr('clear_finished'))
         self.table.setHorizontalHeaderLabels(self.table_headers())
         # 固定欄は新しい言語の既定幅にそろえ、可変欄（URL・進捗）
-        # の幅は保つ。進捗が新しい最小幅に足りなければ広げる。
-        widths = self.default_column_widths()
-        current = self.current_column_widths()
-        widths[3] = max(current[3], self.column_min_widths()[3])
-        # 表全体の幅は保ち、固定欄の増減はURL欄で吸収する。
-        widths[0] = max(self.column_min_widths()[0],
-                        sum(current) - sum(widths[1:]))
+        # の幅は保ちながら、表全体を窓の幅に収める。
+        self.update_minimum_width()
+        widths = self.fit_column_widths(self.current_column_widths())
         self.apply_column_widths(widths)
         if store.column_widths:
             store.column_widths = widths
@@ -1447,6 +1568,13 @@ class Window(QWidget):
     def make_browser_widget(self, agent_id, index=0):
         frame = QFrame()
         frame.setObjectName('browserRow')
+        # 行は長方形の枠のみで囲む。上下の線は隣の行と共有し、
+        # 二重にしない（2行目以降は上の線を引かない）。
+        base_style = (
+            'QFrame#browserRow { background:#1E293B;'
+            ' border:1px solid #334155; border-radius:0;'
+            + ('' if index == 0 else ' border-top:0;') + ' }')
+        frame.setStyleSheet(base_style)
         row = QHBoxLayout(frame)
         row.setContentsMargins(8, 3, 6, 3)
         row.setSpacing(8)
@@ -1512,7 +1640,8 @@ class Window(QWidget):
         return {'frame': frame, 'dot': dot, 'name': name, 'state': state,
                 'address': address, 'front': front, 'ip': ip_button,
                 'mapping': mapping, 'unregister': unregister, 'ext_box': ext_box,
-                'ext_layout': ext_layout, 'ext_signature': None}
+                'ext_layout': ext_layout, 'ext_signature': None,
+                'base_style': base_style}
 
     # ---------- プロファイル行のドラッグ並び替え ----------
 
@@ -1541,14 +1670,14 @@ class Window(QWidget):
             if drag.get('active') and agent_id == drag.get('agent_id'):
                 widgets['frame'].setStyleSheet(
                     'QFrame#browserRow { background:#1E3A5F;'
-                    ' border:2px solid #3B82F6; border-radius:6px; }')
+                    ' border:2px solid #3B82F6; border-radius:0; }')
             elif drag.get('active') and drag.get('target') is not None and \
                     store.ordered_agent_ids().index(agent_id) == drag['target']:
                 widgets['frame'].setStyleSheet(
                     'QFrame#browserRow { background:#1E293B;'
-                    ' border:2px solid #FACC15; border-radius:6px; }')
+                    ' border:2px solid #FACC15; border-radius:0; }')
             else:
-                widgets['frame'].setStyleSheet('')
+                widgets['frame'].setStyleSheet(widgets['base_style'])
 
     def drag_move(self, global_pos):
         if not self._drag:
@@ -1566,10 +1695,86 @@ class Window(QWidget):
             return
         target = self._drag_target_index(global_pos)
         for widgets in self.browser_widgets.values():
-            widgets['frame'].setStyleSheet('')
+            widgets['frame'].setStyleSheet(widgets['base_style'])
         if store.move_agent(drag['agent_id'], target):
             store.save_settings()
             self.refresh_browsers(force=True)
+            self.refresh_jobs(force=True)
+
+    # ---------- 未処理キューのドラッグ並び替え ----------
+
+    def job_drag_press(self, job_id, global_pos):
+        self._job_drag = {'job_id': job_id, 'start_y': global_pos.y(),
+                          'active': False, 'target': None}
+
+    def _job_drag_target_pos(self, global_pos):
+        """未処理行だけを数えた挿入位置を返す。"""
+        viewport = self.table.viewport()
+        local_y = viewport.mapFromGlobal(global_pos.toPoint()).y()
+        pos = 0
+        for row, job in enumerate(store.jobs):
+            if job.get('status') != 'unprocessed':
+                continue
+            # rowViewportPositionはスクロール込みの表示位置。
+            center = self.table.rowViewportPosition(row) \
+                + self.table.rowHeight(row) / 2
+            if local_y >= center:
+                pos += 1
+        return pos
+
+    def _highlight_job_drag(self):
+        drag = self._job_drag or {}
+        unprocessed = [job for job in store.jobs
+                       if job.get('status') == 'unprocessed']
+        target_id = None
+        if drag.get('active') and drag.get('target') is not None \
+                and unprocessed:
+            index = min(drag['target'], len(unprocessed) - 1)
+            target_id = unprocessed[index]['id']
+        for job in store.jobs:
+            widgets = self.row_widgets.get(job.get('id'))
+            if not widgets or 'cells' not in widgets:
+                continue
+            row = widgets.get('row', 0)
+            if drag.get('active') and job.get('id') == drag.get('job_id'):
+                style = [self.job_cell_style(row, column, '#3B82F6', 2)
+                         for column in range(6)]
+            elif drag.get('active') and job.get('id') == target_id:
+                style = [self.job_cell_style(row, column, '#FACC15', 2)
+                         for column in range(6)]
+            else:
+                style = [self.job_cell_style(row, column)
+                         for column in range(6)]
+            for cell, cell_style in zip(widgets['cells'], style):
+                cell.setStyleSheet(cell_style)
+
+    def job_drag_move(self, global_pos):
+        if not self._job_drag:
+            return
+        if not self._job_drag['active']:
+            if abs(global_pos.y() - self._job_drag['start_y']) < 6:
+                return
+            self._job_drag['active'] = True
+        self._job_drag['target'] = self._job_drag_target_pos(global_pos)
+        self._highlight_job_drag()
+
+    def job_drag_release(self, global_pos):
+        drag, self._job_drag = self._job_drag, None
+        if not drag or not drag.get('active'):
+            return
+        target = self._job_drag_target_pos(global_pos)
+        # 掴んだ行自身を数えた挿入位置から、取り除いた後の
+        # 位置へ直す。
+        unprocessed = [job for job in store.jobs
+                       if job.get('status') == 'unprocessed']
+        own_index = next(
+            (i for i, job in enumerate(unprocessed)
+             if job.get('id') == drag['job_id']), None)
+        if own_index is not None and target > own_index:
+            target -= 1
+        self._highlight_job_drag()
+        if store.move_job(drag['job_id'], target):
+            store.save_settings()
             self.refresh_jobs(force=True)
 
     def ip_alert_tooltip(self, level, job_status=''):
@@ -1939,12 +2144,34 @@ class Window(QWidget):
                       job.get('filename'), job.get('ip_alert')) for job in store.jobs)
         return agents, jobs
 
+    @staticmethod
+    def job_cell_style(row, column, color='#334155', width=1):
+        """キュー行の縁取り。縦線は引かず、行の長方形の枠だけにする。
+
+        上下の線は隣の行と共有する（各行は下の線だけを引き、
+        最初の行だけ上の線も引く）。左右の線は行の両端だけ。
+        進捗バーが上の行のものに見えないよう、行の区切りは
+        この横線で示す。
+        """
+        parts = [f'border-bottom:{width}px solid {color};']
+        if row == 0:
+            parts.append(f'border-top:{width}px solid {color};')
+        if column == 0:
+            parts.append(f'border-left:{width}px solid {color};')
+        if column == 5:
+            parts.append(f'border-right:{width}px solid {color};')
+        return 'QFrame#jobCell { ' + ' '.join(parts) + ' }'
+
     def refresh_jobs(self, force=False):
         signature = self.job_signature_value()
         if not force and signature == self.job_signature:
             self.update_job_rows()
             return
         self.job_signature = signature
+        # 全行を作り直しても表示位置がずれないよう、
+        # スクロール位置を保存して後で戻す。
+        scroll_y = self.table.verticalScrollBar().value()
+        scroll_x = self.table.horizontalScrollBar().value()
         self.row_widgets = {}
         # 列幅が変わる言語切替時に旧セルが残像にならないよう、先に破棄する。
         for row in range(self.table.rowCount()):
@@ -1959,21 +2186,34 @@ class Window(QWidget):
             self.table.setRowHeight(row, 46)
             widgets = {}
 
+            cells = []
             url_frame = QFrame()
+            url_frame.setObjectName('jobCell')
             url_layout = QVBoxLayout(url_frame)
             url_layout.setContentsMargins(4, 2, 4, 2)
             url_layout.setSpacing(1)
-            url_label = QLabel(job.get('url', ''))
-            url_label.setToolTip(job.get('url', ''))
-            filename_label = QLabel(job.get('filename', ''))
+            if job.get('status') == 'unprocessed':
+                # 未処理行はURL表示を掴んでドラッグ並び替えできる。
+                url_label = JobDragHandle(job['id'], self, job.get('url', ''))
+                filename_label = JobDragHandle(
+                    job['id'], self, job.get('filename', ''))
+            else:
+                url_label = QLabel(job.get('url', ''))
+                filename_label = QLabel(job.get('filename', ''))
+            url_label.setToolTip(
+                job.get('url', '') + (
+                    '\n' + tr('drag_tip')
+                    if job.get('status') == 'unprocessed' else ''))
             filename_label.setStyleSheet('color:#94A3B8;font-size:11px;')
             filename_label.setToolTip(job.get('filename', ''))
             url_layout.addWidget(url_label)
             url_layout.addWidget(filename_label)
             self.table.setCellWidget(row, 0, url_frame)
+            cells.append(url_frame)
             widgets['filename'] = filename_label
 
             status_frame = QFrame()
+            status_frame.setObjectName('jobCell')
             status_layout = QHBoxLayout(status_frame)
             status_layout.setContentsMargins(2, 2, 2, 2)
             status_layout.setSpacing(3)
@@ -1990,6 +2230,7 @@ class Window(QWidget):
             status_layout.addWidget(status_widget)
             status_layout.addStretch()
             self.table.setCellWidget(row, 1, status_frame)
+            cells.append(status_frame)
             widgets['status'] = status_widget
             widgets['alert_dot'] = alert_dot
 
@@ -2001,17 +2242,32 @@ class Window(QWidget):
                 combo.currentIndexChanged.connect(
                     lambda _index, job_id=job['id'], box=combo:
                     self.preferred_agent_changed(job_id, box.currentData() or ''))
-                self.table.setCellWidget(row, 2, combo)
+                browser_frame = QFrame()
+                browser_frame.setObjectName('jobCell')
+                browser_layout = QHBoxLayout(browser_frame)
+                browser_layout.setContentsMargins(2, 4, 2, 4)
+                browser_layout.setSpacing(0)
+                browser_layout.addWidget(combo)
+                self.table.setCellWidget(row, 2, browser_frame)
+                cells.append(browser_frame)
                 widgets['combo'] = combo
             else:
                 browser_label = QLabel(self.agent_name(job.get('agent_id', '')))
                 # 選択欄（コンボ）の文字の頭とそろうよう左寄せにする。
                 browser_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                 browser_label.setIndent(8)
-                self.table.setCellWidget(row, 2, browser_label)
+                browser_frame = QFrame()
+                browser_frame.setObjectName('jobCell')
+                browser_layout = QHBoxLayout(browser_frame)
+                browser_layout.setContentsMargins(2, 2, 2, 2)
+                browser_layout.setSpacing(0)
+                browser_layout.addWidget(browser_label)
+                self.table.setCellWidget(row, 2, browser_frame)
+                cells.append(browser_frame)
                 widgets['browser'] = browser_label
 
             progress_frame = QFrame()
+            progress_frame.setObjectName('jobCell')
             progress_layout = QVBoxLayout(progress_frame)
             progress_layout.setContentsMargins(4, 4, 4, 2)
             progress_layout.setSpacing(3)
@@ -2024,10 +2280,12 @@ class Window(QWidget):
             progress_layout.addWidget(bar)
             progress_layout.addWidget(progress_label)
             self.table.setCellWidget(row, 3, progress_frame)
+            cells.append(progress_frame)
             widgets['bar'] = bar
             widgets['progress'] = progress_label
 
             rate_frame = QFrame()
+            rate_frame.setObjectName('jobCell')
             rate_layout = QVBoxLayout(rate_frame)
             rate_layout.setContentsMargins(4, 4, 4, 2)
             rate_layout.setSpacing(3)
@@ -2037,10 +2295,12 @@ class Window(QWidget):
             rate_layout.addWidget(rate_top)
             rate_layout.addWidget(rate_bottom)
             self.table.setCellWidget(row, 4, rate_frame)
+            cells.append(rate_frame)
             widgets['rate_top'] = rate_top
             widgets['rate_bottom'] = rate_bottom
 
             actions = QFrame()
+            actions.setObjectName('jobCell')
             action_layout = QHBoxLayout(actions)
             action_layout.setContentsMargins(2, 4, 2, 4)
             action_layout.setSpacing(4)
@@ -2063,18 +2323,58 @@ class Window(QWidget):
                 widgets['buttons'][key] = button
             action_layout.addStretch()
             self.table.setCellWidget(row, 5, actions)
+            cells.append(actions)
+            # 行の縁取りを各セルへ当てる。上下は隣行と共有し、
+            # 縦線は行の両端だけにする。
+            for column, cell in enumerate(cells):
+                cell.setStyleSheet(self.job_cell_style(row, column))
+            widgets['cells'] = cells
+            widgets['row'] = row
             self.row_widgets[job['id']] = widgets
         self.update_job_rows()
+        # 作り直し前のスクロール位置へ戻す。レイアウト確定後にも
+        # 同じ位置を当てる（範囲が後から広がる場合に備える）。
+        self.table.verticalScrollBar().setValue(scroll_y)
+        self.table.horizontalScrollBar().setValue(scroll_x)
+        QTimer.singleShot(
+            0, lambda y=scroll_y, x=scroll_x: (
+                self.table.verticalScrollBar().setValue(y),
+                self.table.horizontalScrollBar().setValue(x)))
+        # スクロールバーの出入りでビューポート幅が変わることが
+        # あるため、列幅も窓に収め直す。
+        QTimer.singleShot(0, self.sync_table_width)
 
-    def idle_agents(self):
+    def idle_agents(self, job_id=None):
         # 割り当てプルダウンは画面の並び順で出す。
+        # 他の未処理URLに指名されたプロファイルは予約済みとして
+        # 候補から外す。自分の指名は候補に残る。
+        reserved = set()
+        own_preferred = ''
+        seen_own = job_id is None
+        for job in store.jobs:
+            if job.get('status') != 'unprocessed':
+                continue
+            preferred = job.get('preferred_agent_id') or ''
+            if job.get('id') == job_id:
+                own_preferred = preferred
+                seen_own = True
+                continue
+            if not preferred:
+                continue
+            # 旧設定で同じプロファイルが重複指名されていたら、
+            # キューの先にある行の指名を優先し、後ろの行では
+            # 候補から外して指名を解く。
+            if preferred == own_preferred and not seen_own:
+                continue
+            reserved.add(preferred)
         return [agent for agent in store.ordered_agents()
-                if self.agent_state(agent['id']) == 'idle']
+                if self.agent_state(agent['id']) == 'idle'
+                and agent['id'] not in reserved]
 
     def rebuild_idle_combo(self, combo, job_id):
         job = self.find_job(job_id)
         preferred = (job or {}).get('preferred_agent_id') or ''
-        idle = self.idle_agents()
+        idle = self.idle_agents(job_id)
         if preferred and preferred not in {a['id'] for a in idle}:
             preferred = ''
             if job:
@@ -2096,6 +2396,9 @@ class Window(QWidget):
         job = self.find_job(job_id)
         if job:
             job['preferred_agent_id'] = agent_id
+            store.dirty = True
+            # 指名されたプロファイルは他の行の候補から外れ、
+            # 指名を外せば候補に戻る。
             self.update_job_rows()
 
     def download_for_job(self, job):
@@ -2320,7 +2623,9 @@ class Window(QWidget):
         job = self.find_job(job_id)
         if not job:
             return
-        if job.get('status') == 'unprocessed':
+        # 完了行は確認なしで消してよい。未処理・失敗・中止は
+        # 再度実施する可能性があるため、確認を挟む。
+        if job.get('status') in ('unprocessed', 'failed', 'cancelled'):
             answer = QMessageBox.question(
                 self, 'Vanney',
                 tr('delete_confirm', target=self.job_target_label(job)))

@@ -1,4 +1,4 @@
-Vanney v1.10.0 (Agent registration)
+Vanney v1.11.0 (Agent registration)
 
 A management tool for using several browser profiles side by
 side to download files in parallel.
@@ -128,6 +128,12 @@ Usage
   available" / "No idle profile" is only the closed display,
   not a choice. The currently chosen profile is highlighted
   when the list opens.
+- Drag an unprocessed URL row by its URL to reorder the
+  queue. The order is remembered. Rows that are processing,
+  downloading or finished keep their relative order.
+- Once you choose a profile for an unprocessed URL, that
+  profile is reserved: it disappears from the choices for
+  the other unprocessed URLs until you clear the choice.
 - "Unregister" unregisters the browser from Vanney. To register
   again, open the Vanney Agent icon at the top right of Edge
   and press "Register with Vanney".
@@ -150,14 +156,18 @@ Usage
 - "Cancel" stops the download itself through the Agent.
   It cannot be resumed. The row becomes "Cancelled" with
   an orange dot.
-- "Cancel" and deleting an unprocessed URL ask for
-  confirmation first, so a stray click does not lose a URL.
-  Deleting a finished URL needs no confirmation.
+- "Cancel" asks for confirmation first, and so does
+  deleting an unprocessed, failed or cancelled URL, since
+  those may be run again. Deleting a completed URL needs
+  no confirmation.
 - In the URL list, only the URL and Progress columns can be
   resized by dragging their header borders; the other columns
   are fixed width, and the Actions column always reserves
   room for the largest set of buttons. The URL and Progress
-  widths are remembered for the next start. Double-click a
+  widths are remembered for the next start. The table always
+  fits the window width: widening the window widens the URL
+  column, and narrowing it shrinks the URL column first, so
+  saved widths never overflow the window. Double-click a
   header to return to the default widths.
 - Download history and completed URLs are kept for the last
   day only.
@@ -189,6 +199,11 @@ Keeping Edge memory use down (advice)
 - Keep the extensions in each download profile to the
   minimum (the Agent and a VPN extension). Turn off Edge
   features you do not use, such as the sidebar or shopping.
+
+Upgrading from v1.10.0
+- Overwrite Vanney.py only. The Agent and Sender are
+  unchanged, so no extension reload is needed. settings.json
+  can stay as it is.
 
 Upgrading from v1.9.0
 - Overwrite Vanney.py and the contents of the agent folder,
@@ -235,7 +250,7 @@ ipinfo and ipapi.co in that order.
 Japanese / 日本語
 ================================================================
 
-Vanney v1.10.0（Agent登録方式）
+Vanney v1.11.0（Agent登録方式）
 
 複数のプロファイルを使い分けて、並行してファイルのDLを進める
 ための管理ツールです。
@@ -349,6 +364,12 @@ URL送信専用プロファイル（任意）
   だけが並び、「空きあり／空きなし」は閉じた状態の表示で
   選択肢には含まれません。開いたときは選択中のプロファイルが
   反転表示されます。
+- 未処理URLの行は、URL表示を掴んでドラッグするとキューの
+  順序を並び替えられます。順序は保存されます。処理中・DL中・
+  完了などの行の相対順序は変わりません。
+- 未処理URLでプロファイルを選択すると、そのプロファイルは
+  予約済みになり、他の未処理URLの割り当て候補から外れます。
+  選択を外すと候補に戻ります。
 - 「登録解除」はVanneyへの登録を解除します。再登録するには、Edge右上の
   Vanney Agentアイコンを開き、「Vanneyへ登録する」を押してください。
 - URLを追加すると、未処理の行になります。選択肢には、その時点で
@@ -366,13 +387,17 @@ URL送信専用プロファイル（任意）
   します。開いているタブは閉じません。
 - 「中止」はAgentを通じてダウンロード自体を止めます。
   再開はできません。行は「中止」になり、ポッチはオレンジです。
-- 「中止」と未処理URLの「削除」は、押すと確認ダイアログが
-  出ます。誤って押してもURLは消えません。完了したURLの
-  削除は確認なしで消えます（v1.6.1）。
+- 「中止」は押すと確認ダイアログが出ます。「削除」も、
+  未処理・失敗・中止のURLでは確認ダイアログが出ます
+  （再度実施する可能性があるためです）。完了したURLの
+  削除は確認なしで消えます。
 - URL一覧で幅を変えられるのはURL欄と進捗欄だけです。見出しの
   境界をドラッグして変え、幅は保存されて次回起動でも保たれます。
   他の欄は固定幅で、操作欄はボタンが一番多い状態の幅を常時
-  確保します。見出しをダブルクリックすると初期の幅に戻ります。
+  確保します。表全体は常に窓の幅に収まります。窓を広げると
+  URL欄が広がり、狭めるとURL欄から縮むので、保存された幅が
+  窓からはみ出すことはありません。見出しをダブルクリック
+  すると初期の幅に戻ります。
 - ダウンロード履歴と完了したURLは直近1日分だけ残します。
 - 一時停止・再開はしません。
 - Vanneyから渡していないダウンロードも、登録プロファイルで
@@ -399,6 +424,11 @@ Edgeのメモリを抑える設定（アドバイス）
 - ダウンロード用プロファイルの拡張機能は最小限（AgentとVPNだけ）
   にし、サイドバーやショッピングなど使わない機能は切って
   ください。
+
+v1.10.0から入れ替える場合
+- Vanney.py を上書きするだけです。AgentとSenderは変更
+  ないため、拡張機能の再読み込みは不要です。
+  settings.json はそのままで構いません。
 
 v1.9.0から入れ替える場合
 - Vanney.py と agent フォルダの中身を上書きし、各プロファイルの
