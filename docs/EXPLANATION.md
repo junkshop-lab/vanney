@@ -23,7 +23,9 @@ The state of each profile, its exit IP and country, and the progress, speed, rem
 
 URLs line up in a queue. Choose a free profile and hand a URL to it. The page opens in that profile's browser, so proceed by hand until the download starts. Once it starts, progress is shown in Vanney.
 
-The dot on a profile row shows only the network state. If the exit IP matches the Global IP as seen from the main app, the dot is yellow: a sign that traffic is going out with your plain address, not through a VPN. If it does not match, the dot is green. If the exit IP changes during a download, it turns orange, and if it cannot be checked, red. The dot on a URL row shows the job state: green when completed, red when failed, and orange when cancelled.
+Vanney uses `127.0.0.1:8765` on this PC for communication between the main app and the extensions; if another program uses port 8765, stop it first.
+
+The dot on a profile row shows only the network state. If the exit IP matches the Global IP as seen from the main app, the dot is yellow: a sign that traffic is going out with your plain address, not through a VPN. If it does not match, the dot is green. If the exit IP changes during a download, it turns orange. When that download ends or is cancelled, the dot turns grey until the exit IP is checked again, then returns to green (or yellow if it matches the Global IP). If it cannot be checked, it is red. The dot on a URL row shows the job state: green when completed, red when failed, and orange when cancelled.
 
 The "Front" button brings that profile's browser to the front. Even if you no longer know which window is which profile, you can call it up from Vanney.
 
@@ -86,7 +88,9 @@ Vanneyは、複数のEdgeプロファイルを使って並行してダウンロ�
 
 URLはキューに並び、空いているプロファイルを選んで渡す。ページがそのプロファイルのブラウザで開くので、ダウンロードの開始までは人手で進める。始まれば、進捗はVanneyに表示される。
 
-プロファイル行のポッチはネットワーク状態だけを表す。出口IPが本体から見たGlobal IPと一致すれば黄色で、VPNを通っていない素のアドレスで出ている目印になる。一致しなければ緑、ダウンロード中に出口IPが変わればオレンジ、確認できなければ赤である。URL行のポッチは仕事の状態で、完了は緑、失敗は赤、中止はオレンジである。
+Vanneyは本体と拡張機能の通信にこのPCの `127.0.0.1:8765` を使う。他のプログラムが8765番ポートを使っている場合は先に止めること。
+
+プロファイル行のポッチはネットワーク状態だけを表す。出口IPが本体から見たGlobal IPと一致すれば黄色で、VPNを通っていない素のアドレスで出ている目印になる。一致しなければ緑、ダウンロード中に出口IPが変わればオレンジになる。そのダウンロードが終了・中止すると、出口IPを再確認するまでグレーになり、確認できれば緑（Global IPと一致すれば黄）に戻る。確認できなければ赤である。URL行のポッチは仕事の状態で、完了は緑、失敗は赤、中止はオレンジである。
 
 「前面」ボタンで、そのプロファイルのブラウザを前面に出せる。どの窓がどのプロファイルか分からなくなっても、Vanneyから呼び出せる。
 

@@ -26,6 +26,8 @@ Download `Vanney-vX.Y.Z.zip` from [Releases](https://github.com/junkshop-lab/van
 
 Start it from `Vanney\Vanney.exe`. The exe is not code-signed, so Windows SmartScreen may show a warning on first run.
 
+Vanney uses `127.0.0.1:8765` on this PC for communication between the main app and the extensions. If another program is already using port 8765, Vanney cannot receive reports from Agent, so stop that program first.
+
 Load the extensions from Edge's extensions page (`edge://extensions`): turn on Developer mode, click "Load unpacked", and choose the folder. Do not move or rename the `agent` / `sender` folders after loading them. If you move them, remove the extension and load it again from the new location.
 
 ## 3. Usage

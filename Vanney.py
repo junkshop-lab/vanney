@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QDialog, QListWidget, QDialogButtonBox
 )
 
-VERSION = '1.11.1'
+VERSION = '1.11.2'
 # 設定ファイル等の置き場所。exe化（PyInstaller）時はexeの隣、
 # 通常実行時はスクリプトの隣にする。
 BASE = (os.path.dirname(os.path.abspath(sys.executable))
@@ -1515,6 +1515,8 @@ class Window(QWidget):
             return 'yellow'
         if agent.get('ip_changed_during_dl'):
             return 'orange'
+        if agent.get('ip_recheck_pending'):
+            return 'grey'
         return ''
 
     def refresh_browsers(self, force=False):
@@ -1796,14 +1798,14 @@ class Window(QWidget):
         alert = self.agent_alert(agent)
         if alert:
             dot_color = {'yellow': '#FACC15', 'orange': '#F97316',
-                         'red': '#EF4444'}[alert]
+                         'red': '#EF4444', 'grey': '#94A3B8'}[alert]
         elif agent.get('ip') and state != 'offline':
             dot_color = '#22C55E'
         else:
             dot_color = colors.get(state, '#64748B')
         widgets['dot'].setStyleSheet(f'color:{dot_color};font-size:16px;')
         widgets['dot'].setToolTip(
-            self.ip_alert_tooltip(alert) if alert
+            self.ip_alert_tooltip(alert) if alert and alert != 'grey'
             else tr('state_' + state))
         display_name = self.agent_display_name(agent)
         # 固定幅の中で省略表示し、全文はツールチップで見られるようにする。
@@ -1939,17 +1941,8 @@ class Window(QWidget):
             with store.lock:
                 agent = store.agents.get(agent_id)
             if agent and not agent.get('profile_dir'):
-                self.profile_prompt_active = True
-                try:
-                    self.choose_profile(agent_id)
-                finally:
-                    self.profile_prompt_active = False
-                # キャンセルされたら、残りを続けて聞かない。
-                with store.lock:
-                    agent = store.agents.get(agent_id)
-                if agent and not agent.get('profile_dir'):
-                    self.profile_prompt_queue.clear()
-                    return
+                self.choose_profile(agent_id)
+                return
         self.refresh_browsers()
         self.refresh_jobs(force=True)
 
@@ -2013,24 +2006,33 @@ class Window(QWidget):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         dialog_layout.addWidget(buttons)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return False
-        row = profile_list.currentRow()
-        if row < 0:
-            return False
-        profile = profiles[row]
-        with store.lock:
-            agent = store.agents.get(agent_id)
-            if not agent:
-                return False
-            agent['profile_dir'] = profile['dir']
-            agent['profile_name'] = profile['name']
-            agent['name'] = profile['name']
-            store.dirty = True
-        store.save_settings()
-        self.refresh_browsers(force=True)
-        self.refresh_jobs(force=True)
-        self.message.setText(tr('msg_registered_as', name=profile['name']))
+        # 非モーダル: 表示中も本体の前面ボタンでブラウザを
+        # 前に出してプロファイル名を確認できるようにする。
+        dialog.setModal(False)
+        self._register_dialog = dialog
+        def on_finished(result):
+            self._register_dialog = None
+            if result != QDialog.DialogCode.Accepted:
+                return
+            row = profile_list.currentRow()
+            if row < 0:
+                return
+            profile = profiles[row]
+            with store.lock:
+                agent = store.agents.get(agent_id)
+                if not agent:
+                    return
+                agent['profile_dir'] = profile['dir']
+                agent['profile_name'] = profile['name']
+                agent['name'] = profile['name']
+                store.dirty = True
+            store.save_settings()
+            self.refresh_browsers(force=True)
+            self.refresh_jobs(force=True)
+            self.message.setText(tr('msg_registered_as', name=profile['name']))
+        dialog.finished.connect(on_finished)
+        dialog.show()
+        dialog.raise_()
         return True
 
     def unregister_agent(self, agent_id):
@@ -2118,6 +2120,22 @@ class Window(QWidget):
             agent = store.agents.get(agent_id)
             if agent and agent.get('ip_changed_during_dl'):
                 agent['ip_changed_during_dl'] = False
+                store.dirty = True
+
+    def finish_ip_changed(self, agent_id):
+        # DL終了・中止後: オレンジを下ろし、IP再取得までグレー。
+        if not agent_id:
+            return
+        if any(job.get('agent_id') == agent_id
+               and job.get('status') == 'downloading'
+               and job.get('ip_changed_during_dl')
+               for job in store.jobs):
+            return
+        with store.lock:
+            agent = store.agents.get(agent_id)
+            if agent and agent.get('ip_changed_during_dl'):
+                agent['ip_changed_during_dl'] = False
+                agent['ip_recheck_pending'] = True
                 store.dirty = True
 
     def clear_finished_jobs(self):
@@ -2269,7 +2287,7 @@ class Window(QWidget):
             progress_frame = QFrame()
             progress_frame.setObjectName('jobCell')
             progress_layout = QVBoxLayout(progress_frame)
-            progress_layout.setContentsMargins(4, 4, 4, 2)
+            progress_layout.setContentsMargins(4, 8, 4, 2)
             progress_layout.setSpacing(3)
             bar = QProgressBar()
             bar.setRange(0, 10000)
@@ -2613,6 +2631,7 @@ class Window(QWidget):
                 })
         job['status'] = 'cancelled'
         job['finished_at'] = time.time()
+        self.finish_ip_changed(job.get('agent_id', ''))
         store.dirty = True
         store.save_settings()
         self.refresh_browsers()
@@ -2722,6 +2741,7 @@ class Window(QWidget):
                         agent['ip'] = new_ip
                         agent['country'] = data.get('country', '')
                         agent['ip_error'] = ''
+                        agent['ip_recheck_pending'] = False
                         # DL中の仕事について、開始時の出口IPと比較する。
                         # 変わっていたらプロファイルをオレンジにし、
                         # 失敗後も原因切り分けのため保持する（解除は
@@ -2905,7 +2925,7 @@ class Window(QWidget):
             # Vanney外ダウンロードは表示専用で、終わったら行を消す。
             store.jobs = [candidate for candidate in store.jobs
                           if candidate.get('id') != job.get('id')]
-            self.clear_ip_changed_latch(agent_id)
+            self.finish_ip_changed(agent_id)
             store.dirty = True
             job = None
             structural_change = True
@@ -2929,11 +2949,13 @@ class Window(QWidget):
                         structural_change = True
                     job['status'] = 'completed'
                     job['finished_at'] = completed_at or now
+                    self.finish_ip_changed(agent_id)
                 elif item['state'] == 'interrupted':
                     if job.get('status') != 'failed':
                         structural_change = True
                     job['status'] = 'failed'
                     job['finished_at'] = now
+                    self.finish_ip_changed(agent_id)
                     job['ip_alert'] = ''
                     structural_change = True
                     # プロファイルは失敗では赤くしない。IP変化が
